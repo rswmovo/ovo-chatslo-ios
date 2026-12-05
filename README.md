@@ -24,3 +24,10 @@ Photos / Speech / UserNotifications / Security, and set the bundle identifier.
 
 Endpoint and client key live in `Source/Common/LGCore.m`. The committed values are
 placeholders; fill in your own before shipping.
+
+
+## License
+
+GNU General Public License v3.0 — see [LICENSE](LICENSE).
+
+Copyright (C) 2026 rswmovo
