@@ -13,6 +13,12 @@
     self.view.backgroundColor = M3Surface();
     LGAddHeader(self, self, @"群资料");
     self.table = LGAddTable(self, self, CGRectMake(0, 100, self.view.bounds.size.width, self.view.bounds.size.height - 100));
+    NSDictionary *cached = LGGroupCached(self.gid);
+    if (cached) {
+        self.group = cached;
+        self.title = STR(cached[@"name"]);
+        [self.table reloadData];
+    }
     [self loadGroup];
 }
 
@@ -27,6 +33,7 @@
             LGToast(error ? error.localizedDescription : STR(json[@"error"]));
             return;
         }
+        LGGroupStore(self_.gid, json[@"group"]);
         self_.group = json[@"group"];
         self_.title = STR(self_.group[@"name"]);
         [self_.table reloadData];

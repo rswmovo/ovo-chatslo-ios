@@ -104,6 +104,7 @@
     [self.quoteBar addSubview:quoteClose];
 
     if ([STR(conv[@"type"]) isEqualToString:@"g"]) { [self checkGroupNotice]; }
+    if ([STR(conv[@"type"]) isEqualToString:@"g"]) { LGGroupPrefetch([conv[@"gid"] integerValue]); }
 
     self.stickerTray = [[StickerTray alloc] initWithFrame:CGRectZero];
     self.stickerTray.hidden = YES;

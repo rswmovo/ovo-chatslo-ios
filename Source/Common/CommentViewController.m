@@ -2,6 +2,12 @@
 
 @implementation CommentViewController
 
+- (void)inputChanged:(UITextField *)field {
+    BOOL on = field.text.length > 0;
+    self.sendButton.enabled = on;
+    self.sendButton.alpha = on ? 1.0 : 0.45;
+}
+
 - (instancetype)initWithMoment:(NSDictionary *)moment {
     self = [super init];
     if (self) {
@@ -103,6 +109,9 @@
 
     self.sendButton = FILLED(CGRectZero, @"发送", self, @selector(sendTapped));
     [self.sheetView addSubview:self.sendButton];
+    [self.input addTarget:self action:@selector(inputChanged:) forControlEvents:UIControlEventEditingChanged];
+    self.sendButton.enabled = NO;
+    self.sendButton.alpha = 0.45;
 
     self.hintLabel = LBL(CGRectZero, @"", 11, UIFontWeightRegular, M3Variant());
     [self.sheetView addSubview:self.hintLabel];
