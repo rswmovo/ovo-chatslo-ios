@@ -139,6 +139,9 @@
     self.input.frame = CGRectMake(68, inputY, w - 68 - 16 - 78, 44);
     self.emojiButton.frame = CGRectMake(16, inputY, 44, 44);
     self.sendButton.frame = CGRectMake(w - 86, inputY, 70, 44);
+    self.sendButton.layer.cornerRadius = 22;
+    self.sendButton.layer.cornerCurve = kCACornerCurveContinuous;
+    self.sendButton.clipsToBounds = YES;
     self.hintLabel.frame = CGRectMake(20, inputY - 17, w - 40, 15);
     self.table.frame = CGRectMake(0, 54, w, MAX(0, inputY - 54 - 18));
     self.emptyLabel.frame = CGRectMake(24, CGRectGetMidY(self.table.frame) - 10, w - 48, 24);

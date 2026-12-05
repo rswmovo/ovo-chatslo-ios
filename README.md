@@ -26,6 +26,13 @@ Endpoint and client key live in `Source/Common/LGCore.m`. The committed values a
 placeholders; fill in your own before shipping.
 
 
+## Releases
+
+| 版本 | 说明 |
+| --- | --- |
+| 2.0 | 视频评论发送按钮改为圆角；功能中心新增「自动更新」（启动时检查 GitHub Release，发现新版本提示下载） |
+| 1.0 | 首个公开发布 |
+
 ## License
 
 GNU General Public License v3.0 — see [LICENSE](LICENSE).

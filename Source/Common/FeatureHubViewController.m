@@ -16,6 +16,7 @@
         @{@"title": @"二维码登录", @"desc": @"/qr_new /qr_poll /qr_cancel", @"cls": @"QRLoginViewController"},
         @{@"title": @"更换字体", @"desc": @"上传字体文件并全局切换", @"cls": @"FontSettingsViewController"},
         @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群 1125435355", @"cls": @"AboutViewController"},
+        @{@"title": @"自动更新", @"desc": @"从 GitHub 检查并下载新版本", @"symbol": @"arrow.triangle.2.circlepath", @"cls": @"LGUpdateViewController"},
         @{@"title": @"贡献者", @"desc": @"/contributors", @"cls": @"ContributorsViewController"},
         @{@"title": @"管理员", @"desc": @"封禁 / 下架 / 备份", @"cls": @"AdminViewController"}
     ];
