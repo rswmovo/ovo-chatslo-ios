@@ -9890,9 +9890,22 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [self.bubble viewWithTag:901].hidden = YES;
 }
 
+- (void)prepareForReuse {
+    [super prepareForReuse];
+    self.contentView.transform = CGAffineTransformIdentity;
+    UIView *hint = [self viewWithTag:9830];
+    hint.alpha = 0;
+    self.onSwipeQuote = nil;
+}
+
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (!self) { return nil; }
+    /* 左滑引用：私聊、群聊都要能用，手势挂在 cell 自身 */
+    UIPanGestureRecognizer *quotePan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panQuote:)];
+    quotePan.delegate = self;
+    quotePan.maximumNumberOfTouches = 1;
+    [self addGestureRecognizer:quotePan];
     self.backgroundColor = [UIColor clearColor];
     self.selectionStyle = UITableViewCellSelectionStyleNone;
 
