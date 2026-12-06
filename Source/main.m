@@ -851,6 +851,26 @@ static NSDictionary *LGDecryptJSON(NSDictionary *json) {
 @implementation LGAPI
 
 static NSString *gGoodPrefix = nil;
+/* 超长消息折叠：几千字的消息直接排版会把聊天页拖死 */
+static NSInteger LGLineCount(NSString *text) {
+    if (!text.length) { return 0; }
+    NSInteger lines = 1;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        if ([text characterAtIndex:i] == '\n') { lines++; }
+    }
+    return lines;
+}
+static BOOL LGTextIsLong(NSString *text) {
+    return text.length > 900 || LGLineCount(text) > 24;
+}
+static NSString *LGFoldText(NSString *text) {
+    if (!text.length) { return @""; }
+    NSUInteger limit = MIN((NSUInteger)600, text.length);
+    NSRange r = [text rangeOfString:@"\n" options:NSBackwardsSearch range:NSMakeRange(0, limit)];
+    NSUInteger cut = (r.location != NSNotFound && r.location > 200) ? r.location : limit;
+    return [[text substringToIndex:cut] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
 /* 发送单独一条连接池：长轮询/图片请求排队时不会把 /send 堵到超时 */
 static NSURLSession *LGSendSession(void) {
     static NSURLSession *session = nil;
@@ -12121,6 +12141,7 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) { return 176 + extra + quoteH + ([type isEqualToString:@"image"] ? 38 : 0); }
     NSString *text = STR(message[@"content"]);
     if (!text.length) { text = LGPreviewText(message); }
+    if (LGTextIsLong(text)) { text = LGFoldText(text); }
     CGFloat maxWidth = MIN(280, width - 112);
     CGRect rect = [text boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
                                      options:NSStringDrawingUsesLineFragmentOrigin
@@ -12398,7 +12419,9 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     } else {
         [cell hideUploadRing];
         cell.textLabel2.hidden = NO;
-        cell.textLabel2.attributedText = [self mentionStyledText:text mine:mine];
+        BOOL folded = LGTextIsLong(text);
+        NSString *shown = folded ? [LGFoldText(text) stringByAppendingString:@"\n\n…… 点一下看全文"] : text;
+        cell.textLabel2.attributedText = [self mentionStyledText:shown mine:mine];
         cell.textLabel2.frame = CGRectMake(13, 9, bubbleWidth - 26, bubbleHeight - 18);
     }
 
@@ -12463,6 +12486,10 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSDictionary *message = self.messages[indexPath.row];
     if ([message[@"failed"] boolValue]) { [self resendMessage:message]; return; }
+    if (LGTextIsLong(STR(message[@"content"])) && [STR(message[@"type"]) isEqualToString:@"text"]) {
+        [self showFullText:STR(message[@"content"])];
+        return;
+    }
     if ([STR(message[@"type"]) isEqualToString:@"image"] || [STR(message[@"type"]) isEqualToString:@"sticker"]) {
         NSString *url = AbsoluteURL([STR(message[@"type"]) isEqualToString:@"image"] ? STR(message[@"image"]) : STR(message[@"sticker_url"]));
         if (!url.length) { return; }
@@ -12483,6 +12510,37 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
         viewer.modalPresentationStyle = UIModalPresentationFullScreen;
         [self presentViewController:viewer animated:YES completion:nil];
     }
+}
+
+- (void)showFullText:(NSString *)text {
+    UIViewController *vc = [[UIViewController alloc] init];
+    vc.view.backgroundColor = M3Surface();
+    CGFloat w = vc.view.bounds.size.width;
+    CGFloat h = vc.view.bounds.size.height;
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(20, 24, w - 100, 28)];
+    title.text = [NSString stringWithFormat:@"全文 · %lu 字", (unsigned long)text.length];
+    title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    title.textColor = M3OnSurface();
+    [vc.view addSubview:title];
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(w - 68, 20, 56, 36);
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    [close addTarget:vc action:@selector(dismissViewControllerAnimated:completion:) forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:close];
+    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(16, 64, w - 32, h - 120)];
+    tv.text = text;
+    tv.font = [UIFont systemFontOfSize:14];
+    tv.textColor = M3OnSurface();
+    tv.backgroundColor = M3Container();
+    tv.layer.cornerRadius = 16;
+    tv.editable = NO;
+    tv.textContainerInset = UIEdgeInsetsMake(14, 14, 14, 14);
+    tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [vc.view addSubview:tv];
+    vc.modalPresentationStyle = UIModalPresentationPageSheet;
+    UIViewController *top = self;
+    while (top.presentedViewController) { top = top.presentedViewController; }
+    [top presentViewController:vc animated:YES completion:nil];
 }
 
 - (void)saveViewerImage:(UILongPressGestureRecognizer *)g {
