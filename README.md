@@ -39,3 +39,9 @@ placeholders; fill in your own before shipping.
 GNU General Public License v3.0 — see [LICENSE](LICENSE).
 
 Copyright (C) 2026 rswmovo
+
+## Build source
+
+The shipped build uses `Source/main.m` (single-file Objective-C, current version 2.4.48).
+The per-directory files under `Source/` are an older split layout kept for reference and
+are not part of the build.
