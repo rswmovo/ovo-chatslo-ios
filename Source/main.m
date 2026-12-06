@@ -10671,6 +10671,39 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     return out;
 }
 
+/* 启动预热：好友列表 + 所有头像一次拉齐，进会话不用再等 */
+static void LGWarmupSocial(void) {
+    static BOOL started = NO;
+    if (started) { return; }
+    started = YES;
+    NSMutableArray *convURLs = [NSMutableArray array];
+    for (NSDictionary *c in [[LGChatStore shared] sortedConversations]) {
+        NSString *avatar = [[LGChatStore shared] avatarForConv:c];
+        if (avatar.length) { [convURLs addObject:avatar]; }
+    }
+    [LGMedia prefetch:convURLs limit:40];
+    [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
+        NSArray *friends = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
+        if (!friends.count) { return; }
+        NSMutableDictionary *people = [LGChatStore shared].people;
+        NSMutableArray *urls = [NSMutableArray array];
+        for (NSDictionary *u in friends) {
+            if (![u isKindOfClass:[NSDictionary class]]) { continue; }
+            NSString *uid = STR(u[@"id"]);
+            if (!uid.length) { continue; }
+            NSMutableDictionary *entry = people[uid] ? [people[uid] mutableCopy] : [NSMutableDictionary dictionary];
+            if (STR(u[@"name"]).length) { entry[@"name"] = STR(u[@"name"]); }
+            if (STR(u[@"avatar"]).length) {
+                entry[@"avatar"] = STR(u[@"avatar"]);
+                [urls addObject:STR(u[@"avatar"])];
+            }
+            people[uid] = entry;
+        }
+        [[LGChatStore shared] save];
+        [LGMedia prefetch:urls limit:80];
+    }];
+}
+
 - (void)reloadMessages {
     NSMutableDictionary *conv = [self conv];
     NSArray *all = conv[@"messages"] ?: @[];
@@ -10684,6 +10717,16 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     }
     self.messages = [self e2eDecoded:tagged];
     [self.table reloadData];
+    NSMutableArray *avatarURLs = [NSMutableArray array];
+    NSMutableSet *seenUids = [NSMutableSet set];
+    for (NSDictionary *m in self.messages) {
+        NSString *from = STR(m[@"from"]);
+        if (!from.length || [seenUids containsObject:from]) { continue; }
+        [seenUids addObject:from];
+        NSString *avatar = AbsoluteURL(STR([LGChatStore shared].people[from][@"avatar"]));
+        if (avatar.length) { [avatarURLs addObject:avatar]; }
+    }
+    if (avatarURLs.count) { [LGMedia prefetch:avatarURLs limit:40]; }
 }
 
 - (NSMutableSet *)lgExpandedIds {
@@ -12145,6 +12188,36 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     return [ChatViewController heightForMessage:message width:tableView.bounds.size.width group:[self isGroup] header:header];
 }
 
+/* 渲染用的最终富文本：折叠、省略号、“展开/收起”行，一处生成、两处共用 */
+static NSAttributedString *LGChatText(NSDictionary *message) {
+    NSString *raw = STR(message[@"content"]);
+    if (!raw.length) { raw = LGPreviewText(message); }
+    BOOL longText = LGTextIsLong(raw);
+    BOOL expanded = [message[@"_lgExpanded"] boolValue];
+    NSString *shown = (longText && !expanded) ? [LGFoldText(raw) stringByAppendingString:@"…"] : raw;
+    UIFont *font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
+    NSMutableAttributedString *out = [[NSMutableAttributedString alloc] initWithString:(shown ?: @"")
+        attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: M3OnSurface()}];
+    if ([shown containsString:@"@"]) {
+        NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"@[^\\s@]+" options:0 error:nil];
+        NSString *me = STR([LGSession user][@"name"]);
+        for (NSTextCheckingResult *m in [regex matchesInString:shown options:0 range:NSMakeRange(0, shown.length)]) {
+            NSString *token = [shown substringWithRange:m.range];
+            BOOL atMe = me.length && [token isEqualToString:[NSString stringWithFormat:@"@%@", me]];
+            [out addAttribute:NSForegroundColorAttributeName value:M3Primary() range:m.range];
+            [out addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:15 weight:(atMe ? UIFontWeightBold : UIFontWeightSemibold)] range:m.range];
+        }
+    }
+    if (longText) {
+        NSString *action = expanded ? @"\n收起" : @"\n展开";
+        [out appendAttributedString:[[NSAttributedString alloc] initWithString:action attributes:@{
+            NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold],
+            NSForegroundColorAttributeName: expanded ? M3Variant() : M3Primary()
+        }]];
+    }
+    return out;
+}
+
 + (CGFloat)heightForMessage:(NSDictionary *)message width:(CGFloat)width group:(BOOL)group header:(BOOL)header {
     NSString *type = STR(message[@"type"]);
     CGFloat top = header ? 30 : 10;
@@ -12156,17 +12229,10 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     if ([type isEqualToString:@"dice"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"sticker"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) { return 176 + extra + quoteH + ([type isEqualToString:@"image"] ? 38 : 0); }
-    NSString *text = STR(message[@"content"]);
-    if (!text.length) { text = LGPreviewText(message); }
-    BOOL lgExpanded = [message[@"_lgExpanded"] boolValue];
-    BOOL lgLong = LGTextIsLong(text);
-    if (lgLong && !lgExpanded) { text = LGFoldText(text); }
-    /* 折叠时多一行“展开”，高度必须一起算，否则文字被裁 */
-    if (lgLong) { text = [text stringByAppendingString:@"\n展开"]; }
+    NSAttributedString *attr = LGChatText(message);
     CGFloat maxWidth = MIN(280, width - 112);
-    CGRect rect = [text boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
-                                     options:NSStringDrawingUsesLineFragmentOrigin
-                                  attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]}
+    CGRect rect = [attr boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
+                                     options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
                                      context:nil];
     return MAX(52, top + ceil(rect.size.height) + 18 + 22);
 }
@@ -12323,17 +12389,11 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
         bubbleWidth = 150; bubbleHeight = 128;
     } else {
         CGFloat maxWidth = MIN(280, width - 112);
-        NSString *measure = lgLongText ? [text stringByAppendingString:@"\n展开"] : text;
-        CGRect rect = [measure boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
-                                         options:NSStringDrawingUsesLineFragmentOrigin
-                                      attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]}
-                                         context:nil];
-        /* 宽度按正文算，别被“展开”两个字撑宽 */
-        CGRect bodyRect = [text boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
-                                          options:NSStringDrawingUsesLineFragmentOrigin
-                                       attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]}
-                                          context:nil];
-        bubbleWidth = MIN(maxWidth, MAX(44, ceil(bodyRect.size.width) + 26));
+        NSAttributedString *attrText = LGChatText(message);
+        CGRect rect = [attrText boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
+                                             options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
+                                             context:nil];
+        bubbleWidth = MIN(maxWidth, MAX(44, ceil(rect.size.width) + 26));
         bubbleHeight = ceil(rect.size.height) + 18;
     }
 
@@ -12472,19 +12532,7 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     } else {
         [cell hideUploadRing];
         cell.textLabel2.hidden = NO;
-        BOOL longText = lgLongText;
-        BOOL expanded = lgExpandedText;
-        BOOL folded = longText && !expanded;
-        NSString *shown = folded ? [text stringByAppendingString:@"…"] : text;
-        NSMutableAttributedString *attr = [[self mentionStyledText:shown mine:mine] mutableCopy];
-        if (longText) {
-            NSString *action = expanded ? @"\n收起" : @"\n展开";
-            [attr appendAttributedString:[[NSAttributedString alloc] initWithString:action attributes:@{
-                NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold],
-                NSForegroundColorAttributeName: expanded ? M3Variant() : M3Primary()
-            }]];
-        }
-        cell.textLabel2.attributedText = attr;
+        cell.textLabel2.attributedText = LGChatText(message);
         cell.textLabel2.frame = CGRectMake(13, 9, bubbleWidth - 26, bubbleHeight - 18);
     }
 
@@ -22305,6 +22353,7 @@ void LGAppLockPresentIfNeeded(void) {
         }
         /* 关键：不再等 /profile 返回才进主界面，先渲染，登录态在后台静默校验（启动快 0.5s+） */
         weakSelf.window.rootViewController = [[MainTabController alloc] init];
+        LGWarmupSocial();
         [weakSelf performSelector:@selector(showAnnouncementIfNeeded) withObject:nil afterDelay:1.0];
 
         NSString *uid = STR([LGSession user][@"id"]);
