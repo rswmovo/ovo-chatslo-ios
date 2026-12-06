@@ -12159,17 +12159,16 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     NSString *text = STR(message[@"content"]);
     if (!text.length) { text = LGPreviewText(message); }
     BOOL lgExpanded = [message[@"_lgExpanded"] boolValue];
-    CGFloat lgExtra = 0;
-    if (LGTextIsLong(text)) {
-        if (!lgExpanded) { text = LGFoldText(text); }
-        lgExtra = 20;
-    }
+    BOOL lgLong = LGTextIsLong(text);
+    if (lgLong && !lgExpanded) { text = LGFoldText(text); }
+    /* 折叠时多一行“展开”，高度必须一起算，否则文字被裁 */
+    if (lgLong) { text = [text stringByAppendingString:@"\n展开"]; }
     CGFloat maxWidth = MIN(280, width - 112);
     CGRect rect = [text boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
                                      options:NSStringDrawingUsesLineFragmentOrigin
                                   attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]}
                                      context:nil];
-    return MAX(52, top + ceil(rect.size.height) + 18 + 22 + lgExtra);
+    return MAX(52, top + ceil(rect.size.height) + 18 + 22);
 }
 
 /* 同一个人连续发言（5 分钟内）只在第一条显示头像和名字 */
@@ -12324,12 +12323,18 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
         bubbleWidth = 150; bubbleHeight = 128;
     } else {
         CGFloat maxWidth = MIN(280, width - 112);
-        CGRect rect = [text boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
+        NSString *measure = lgLongText ? [text stringByAppendingString:@"\n展开"] : text;
+        CGRect rect = [measure boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
                                          options:NSStringDrawingUsesLineFragmentOrigin
                                       attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]}
                                          context:nil];
-        bubbleWidth = MIN(maxWidth, MAX(44, ceil(rect.size.width) + 26));
-        bubbleHeight = ceil(rect.size.height) + 18 + (lgLongText ? 20 : 0);
+        /* 宽度按正文算，别被“展开”两个字撑宽 */
+        CGRect bodyRect = [text boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
+                                          options:NSStringDrawingUsesLineFragmentOrigin
+                                       attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]}
+                                          context:nil];
+        bubbleWidth = MIN(maxWidth, MAX(44, ceil(bodyRect.size.width) + 26));
+        bubbleHeight = ceil(rect.size.height) + 18;
     }
 
     CGFloat top = header ? 26 : 8;
