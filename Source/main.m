@@ -851,6 +851,22 @@ static NSDictionary *LGDecryptJSON(NSDictionary *json) {
 @implementation LGAPI
 
 static NSString *gGoodPrefix = nil;
+/* 发送单独一条连接池：长轮询/图片请求排队时不会把 /send 堵到超时 */
+static NSURLSession *LGSendSession(void) {
+    static NSURLSession *session = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        cfg.timeoutIntervalForRequest = 45;
+        cfg.timeoutIntervalForResource = 90;
+        cfg.HTTPMaximumConnectionsPerHost = 8;
+        cfg.HTTPShouldUsePipelining = NO;
+        cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+        session = [NSURLSession sessionWithConfiguration:cfg];
+    });
+    return session;
+}
+
 static BOOL LGIsLatencySensitivePath(NSString *path) {
     return [path isEqualToString:@"/typing"] ||
            [path isEqualToString:@"/ack"] || [path isEqualToString:@"/read"] ||
@@ -942,7 +958,7 @@ static NSArray *Candidates(NSString *path) {
     if (isAI) { request.timeoutInterval = 120; }
     else if (isVaccCreate) { request.timeoutInterval = 30; }
     else if (isStream) { request.timeoutInterval = 9; }
-    else if (isSend) { request.timeoutInterval = 20; }
+    else if (isSend) { request.timeoutInterval = 45; }
     else if (isForum || isMoment || isDanmaku || isComment) { request.timeoutInterval = 60; }
     else { request.timeoutInterval = 45; }
     [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
@@ -963,7 +979,8 @@ static NSArray *Candidates(NSString *path) {
             LGEncryptBody(request, body);
         }
     }
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    NSURLSession *lgSession = isSend ? LGSendSession() : [NSURLSession sharedSession];
+    NSURLSessionDataTask *task = [lgSession dataTaskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 NSHTTPURLResponse *http = [response isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *)response : nil;
@@ -11982,6 +11999,7 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     }
     body[@"type"] = type;
     body[@"content"] = sealed.length ? sealed : (content ?: @"");
+    body[@"random_id"] = [[NSUUID UUID] UUIDString];
     if ([STR(conv[@"type"]) isEqualToString:@"g"]) { body[@"gid"] = conv[@"gid"] ?: @0; }
     else { body[@"to"] = conv[@"peer"] ?: @0; }
     [body addEntriesFromDictionary:extra];
@@ -12016,7 +12034,7 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
                     message[@"failed"] = @YES;
                     NSString *reason = error ? error.localizedDescription : STR(json[@"error"]);
                     BOOL timeout = [reason rangeOfString:@"超时"].location != NSNotFound;
-                    message[@"metatext"] = timeout ? @"发送超时，点一下重发" : (reason.length ? reason : @"发送失败，点一下重发");
+                    message[@"metatext"] = timeout ? @"发送超时，可能已送达，点一下重发" : (reason.length ? reason : @"发送失败，点一下重发");
                 } else {
                     message[@"pending"] = @NO;
                     NSString *sid = STR(json[@"id"]);
