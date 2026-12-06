@@ -955,7 +955,13 @@ static NSArray *Candidates(NSString *path) {
     NSString *lgCookie = LGCookieHeader(); if (lgCookie.length) { [request setValue:lgCookie forHTTPHeaderField:@"Cookie"]; }
     if (body) {
         [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-        LGEncryptBody(request, body);
+        /* 公钥上传不走那层传输加密：服务端只按字段解 content/text，加了就变乱码 */
+        if ([urls[index] rangeOfString:@"/e2e_pub"].location != NSNotFound) {
+            NSData *plain = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+            if (plain) { request.HTTPBody = plain; }
+        } else {
+            LGEncryptBody(request, body);
+        }
     }
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -12082,7 +12088,7 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     cell.bubble.hidden = NO;
     cell.textLabel2.hidden = NO;
     cell.textLabel2.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
-    cell.textLabel2.numberOfLines = 1;
+    cell.textLabel2.numberOfLines = 0;
     cell.textLabel2.textAlignment = NSTextAlignmentLeft;
     cell.reactionLabel.hidden = YES;
     cell.quoteView.hidden = YES;
