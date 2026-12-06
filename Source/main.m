@@ -43,8 +43,19 @@ static void LGAddHeader(id target, UIViewController *vc, NSString *title);
 
 #pragma mark - 常量
 
-static NSString *const kAPIBase = @"https://lloo.xo.je/0.php/api";
-static NSString *const kOrigin  = @"https://lloo.xo.je";
+static NSString *const kAPIBase = @"https://a9dff57310a1c009a.app.workbuddy.host/api";
+static NSString *const kOrigin  = @"https://a9dff57310a1c009a.app.workbuddy.host";
+
+static NSString *const kShareCode = @"2AADU6GCOD";
+
+/* 平台要分享码换 cookie，同域请求统一带上，免得首屏被 403 */
+static NSString *LGShareURL(NSString *url) {
+    if (![url isKindOfClass:[NSString class]] || !url.length) { return url; }
+    if ([url rangeOfString:@"sharecode="].location != NSNotFound) { return url; }
+    if ([url rangeOfString:@"workbuddy.host"].location == NSNotFound) { return url; }
+    NSString *sep = [url rangeOfString:@"?"].location == NSNotFound ? @"?" : @"&";
+    return [url stringByAppendingFormat:@"%@sharecode=%@", sep, kShareCode];
+}
 
 @class AccountViewController;
 @class LGVideoTagViewController;
@@ -465,7 +476,7 @@ static NSString *LGCookieHeader(void) {
     NSMutableArray *parts = [NSMutableArray array];
     if (kChallengeCookie.length) { [parts addObject:kChallengeCookie]; }
     for (NSHTTPCookie *cookie in [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookies]) {
-        if ([cookie.domain rangeOfString:@"lloo.xo.je"].location == NSNotFound) { continue; }
+        if ([cookie.domain rangeOfString:@"a9dff57310a1c009a.app.workbuddy.host"].location == NSNotFound) { continue; }
         if (!cookie.name.length || !cookie.value.length) { continue; }
         [parts addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
     }
@@ -561,7 +572,7 @@ static BOOL LGSolveChallenge(NSString *text) {
 
 + (BOOL)hasCookie {
     for (NSHTTPCookie *cookie in [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookies]) {
-        if ([cookie.domain rangeOfString:@"lloo.xo.je"].location == NSNotFound) { continue; }
+        if ([cookie.domain rangeOfString:@"a9dff57310a1c009a.app.workbuddy.host"].location == NSNotFound) { continue; }
         if (!cookie.name.length || !cookie.value.length) { continue; }
         if ([cookie.name rangeOfString:@"jsl"].location != NSNotFound ||
             [cookie.name rangeOfString:@"__test"].location != NSNotFound) { return YES; }
@@ -572,7 +583,7 @@ static BOOL LGSolveChallenge(NSString *text) {
 + (void)refresh:(void (^)(BOOL ok))completion {
     NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
     for (NSHTTPCookie *cookie in [[storage cookies] copy]) {
-        if ([cookie.domain rangeOfString:@"lloo.xo.je"].location != NSNotFound) { [storage deleteCookie:cookie]; }
+        if ([cookie.domain rangeOfString:@"a9dff57310a1c009a.app.workbuddy.host"].location != NSNotFound) { [storage deleteCookie:cookie]; }
     }
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"lg.jsl"];
     [[NSUserDefaults standardUserDefaults] synchronize];
@@ -598,7 +609,7 @@ static BOOL LGSolveChallenge(NSString *text) {
     self.webView = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 320, 480) configuration:config];
     self.webView.navigationDelegate = self;
     self.webView.customUserAgent = nil;
-    NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:@"https://lloo.xo.je/"]
+    NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:@"https://a9dff57310a1c009a.app.workbuddy.host/"]
                                              cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                          timeoutInterval:20];
     [self.webView loadRequest:request];
@@ -628,7 +639,7 @@ static BOOL LGSolveChallenge(NSString *text) {
         NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
         BOOL copied = NO;
         for (NSHTTPCookie *cookie in cookies) {
-            if ([cookie.domain rangeOfString:@"lloo.xo.je"].location != NSNotFound) {
+            if ([cookie.domain rangeOfString:@"a9dff57310a1c009a.app.workbuddy.host"].location != NSNotFound) {
                 [storage setCookie:cookie];
                 if ([cookie.name rangeOfString:@"jsl"].location != NSNotFound) { copied = YES; }
             }
@@ -708,7 +719,7 @@ static void LGChallengePreflight(void) {
             NSString *value = [saved substringFromIndex:eq.location + 1];
             NSHTTPCookie *cookie = [NSHTTPCookie cookieWithProperties:@{
                 NSHTTPCookieName: name, NSHTTPCookieValue: value,
-                NSHTTPCookieDomain: @".lloo.xo.je", NSHTTPCookiePath: @"/",
+                NSHTTPCookieDomain: @".a9dff57310a1c009a.app.workbuddy.host", NSHTTPCookiePath: @"/",
                 NSHTTPCookieSecure: @"TRUE"}];
             if (cookie) { [[NSHTTPCookieStorage sharedHTTPCookieStorage] setCookie:cookie]; }
         }
@@ -846,8 +857,8 @@ static BOOL LGIsLatencySensitivePath(NSString *path) {
            [path hasPrefix:@"/stream"] || [path hasPrefix:@"/comment"];
 }
 static NSArray *Candidates(NSString *path) {
-    NSString *api = @"https://lloo.xo.je/0.php/api";
-    NSString *root = @"https://lloo.xo.je/0.php";
+    NSString *api = @"https://a9dff57310a1c009a.app.workbuddy.host/api";
+    NSString *root = @"https://a9dff57310a1c009a.app.workbuddy.host";
     NSMutableArray *list = [NSMutableArray array];
     if (gGoodPrefix && [gGoodPrefix isEqualToString:root]) {
         [list addObject:[root stringByAppendingString:path]];
@@ -917,7 +928,7 @@ static NSArray *Candidates(NSString *path) {
                                          userInfo:@{NSLocalizedDescriptionKey: message}]);
         return;
     }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urls[index]]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL(urls[index])]];
     request.HTTPMethod = method;
     BOOL isVaccCreate = [urls[index] rangeOfString:@"/vacc"].location != NSNotFound &&
                         [urls[index] rangeOfString:@"/vacc_of"].location == NSNotFound;
@@ -936,7 +947,7 @@ static NSArray *Candidates(NSString *path) {
     else { request.timeoutInterval = 45; }
     [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://lloo.xo.je/" forHTTPHeaderField:@"Referer"];
+    [request setValue:@"https://a9dff57310a1c009a.app.workbuddy.host/" forHTTPHeaderField:@"Referer"];
     NSString *token = [LGSession token];
     if (token.length) { [request setValue:token forHTTPHeaderField:@"X-Token"]; }
     [request setValue:@"1" forHTTPHeaderField:@"X-Crypto"];
@@ -960,7 +971,7 @@ static NSArray *Candidates(NSString *path) {
                 if (data.length) { json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil]; }
                 if ([json isKindOfClass:[NSDictionary class]]) {
                     NSString *full = urls[index];
-                    for (NSString *prefix in @[@"https://lloo.xo.je/0.php/api", @"https://lloo.xo.je/0.php"]) {
+                    for (NSString *prefix in @[@"https://a9dff57310a1c009a.app.workbuddy.host/api", @"https://a9dff57310a1c009a.app.workbuddy.host"]) {
                         if ([full hasPrefix:prefix]) { gGoodPrefix = prefix; break; }
                     }
                     completion([self normalize:LGDecryptJSON(json)], nil);
@@ -2240,10 +2251,10 @@ static UIImage *LGIconImage(NSString *symbol, CGFloat size) {
         UIImage *image = [UIImage imageWithContentsOfFile:path];
         if (image) { [cache setObject:image forKey:url]; completion(image); return; }
     }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL(url)]];
     request.timeoutInterval = 20;
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://lloo.xo.je/" forHTTPHeaderField:@"Referer"];
+    [request setValue:@"https://a9dff57310a1c009a.app.workbuddy.host/" forHTTPHeaderField:@"Referer"];
     [request setValue:@"*/*" forHTTPHeaderField:@"Accept"];
     NSString *lgCookie = LGCookieHeader(); if (lgCookie.length) { [request setValue:lgCookie forHTTPHeaderField:@"Cookie"]; }
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
@@ -2282,7 +2293,7 @@ static UIImage *LGIconImage(NSString *symbol, CGFloat size) {
         completion(path, nil);
         return;
     }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL(url)]];
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
     NSString *lgCookie = LGCookieHeader(); if (lgCookie.length) { [request setValue:lgCookie forHTTPHeaderField:@"Cookie"]; }
     NSURLSessionDownloadTask *task = [[LGDownloader shared].session downloadTaskWithRequest:request];
@@ -3424,7 +3435,7 @@ static double LGVoiceRate(void) {
     [session setCategory:AVAudioSessionCategoryPlayback error:nil];
     [session setActive:YES error:nil];
     __weak typeof(self) weakSelf = self;
-    [[[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:url]
+    [[[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:LGShareURL(url)]
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (!data.length) { return; }
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -13533,13 +13544,13 @@ static void LGUploadFileProgress(NSData *data, NSString *filename, NSString *mim
                                  void (^progress)(double value), void (^done)(NSString *url)) {
     if (!data.length) { if (done) { done(@""); } return; }
     NSData *body = data;
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[kAPIBase stringByAppendingString:@"/upload"]]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL([kAPIBase stringByAppendingString:@"/upload"])]];
     request.HTTPMethod = @"POST";
     request.timeoutInterval = 600;
     [request setValue:(mime.length ? mime : @"application/octet-stream") forHTTPHeaderField:@"Content-Type"];
     [request setValue:filename forHTTPHeaderField:@"X-File-Name"];
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://lloo.xo.je/" forHTTPHeaderField:@"Referer"];
+    [request setValue:@"https://a9dff57310a1c009a.app.workbuddy.host/" forHTTPHeaderField:@"Referer"];
     if ([LGSession token].length) { [request setValue:[LGSession token] forHTTPHeaderField:@"X-Token"]; }
     [request setValue:LGClientKey forHTTPHeaderField:@"X-OVO-Client"];
     [request setValue:@"1" forHTTPHeaderField:@"X-Crypto"];
@@ -13583,13 +13594,13 @@ static void LGUploadFileProgress(NSData *data, NSString *filename, NSString *mim
 
 static void LGUploadFile(NSData *data, NSString *filename, NSString *mime, void (^done)(NSString *url)) {
     if (!data.length) { return; }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[kAPIBase stringByAppendingString:@"/upload"]]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL([kAPIBase stringByAppendingString:@"/upload"])]];
     request.HTTPMethod = @"POST";
     request.timeoutInterval = 600;
     [request setValue:(mime.length ? mime : @"application/octet-stream") forHTTPHeaderField:@"Content-Type"];
     [request setValue:filename forHTTPHeaderField:@"X-File-Name"];
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://lloo.xo.je/" forHTTPHeaderField:@"Referer"];
+    [request setValue:@"https://a9dff57310a1c009a.app.workbuddy.host/" forHTTPHeaderField:@"Referer"];
     if ([LGSession token].length) { [request setValue:[LGSession token] forHTTPHeaderField:@"X-Token"]; }
     [request setValue:LGClientKey forHTTPHeaderField:@"X-OVO-Client"];
     [request setValue:@"1" forHTTPHeaderField:@"X-Crypto"];
@@ -13653,7 +13664,7 @@ static void LGUploadImage(UIImage *image, void (^done)(NSString *url)) {
     [body appendData:[[NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
     [body appendData:data];
     [body appendData:[[NSString stringWithFormat:@"\r\n--%@--\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[kAPIBase stringByAppendingString:@"/upload"]]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL([kAPIBase stringByAppendingString:@"/upload"])]];
     request.HTTPMethod = @"POST";
     request.timeoutInterval = 30;
     [request setValue:[NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary] forHTTPHeaderField:@"Content-Type"];
@@ -13707,7 +13718,7 @@ static void LGUploadImageProgress(UIImage *image, void (^progress)(double), void
     [body appendData:[[NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
     [body appendData:data];
     [body appendData:[[NSString stringWithFormat:@"\r\n--%@--\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[kAPIBase stringByAppendingString:@"/upload"]]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL([kAPIBase stringByAppendingString:@"/upload"])]];
     request.HTTPMethod = @"POST";
     request.timeoutInterval = 60;
     [request setValue:[NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary] forHTTPHeaderField:@"Content-Type"];
@@ -15776,7 +15787,7 @@ static void LGRefreshSeedFromAvatar(void) {
     if (!url) { return; }
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
     req.timeoutInterval = 10;
-    [req setValue:@"https://lloo.xo.je/" forHTTPHeaderField:@"Referer"];
+    [req setValue:@"https://a9dff57310a1c009a.app.workbuddy.host/" forHTTPHeaderField:@"Referer"];
     [[[NSURLSession sharedSession] dataTaskWithRequest:req
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (!data.length) { return; }
@@ -16372,12 +16383,12 @@ static void LGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
         return;
     }
     NSString *url = [kAPIBase stringByAppendingString:@"/announcement"];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL(url)]];
     request.timeoutInterval = 8;
     request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     [request setValue:LGClientKey forHTTPHeaderField:@"X-OVO-Client"];
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://lloo.xo.je/" forHTTPHeaderField:@"Referer"];
+    [request setValue:@"https://a9dff57310a1c009a.app.workbuddy.host/" forHTTPHeaderField:@"Referer"];
     [request setValue:@"close" forHTTPHeaderField:@"Connection"];
     CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
     __weak typeof(self) weakSelf = self;
@@ -16396,7 +16407,7 @@ static void LGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!error && status > 0) {
                     [samples addObject:@(cost)];
-                    [self_ setValue:[NSString stringWithFormat:@"HTTP %ld · %@", (long)status, host.length ? host : @"lloo.xo.je"] at:1];
+                    [self_ setValue:[NSString stringWithFormat:@"HTTP %ld · %@", (long)status, host.length ? host : @"a9dff57310a1c009a.app.workbuddy.host"] at:1];
                 }
                 [self_ pingRound:round + 1 samples:samples finish:finish];
             });
@@ -16422,11 +16433,11 @@ static void LGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
     NSString *url = [NSString stringWithFormat:@"%@%@%@cb=%ld", kAPIBase, path,
                      [path rangeOfString:@"?"].location == NSNotFound ? @"?" : @"&",
                      (long)([[NSDate date] timeIntervalSince1970] * 1000) + step];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL(url)]];
     request.timeoutInterval = 12;
     request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://lloo.xo.je/" forHTTPHeaderField:@"Referer"];
+    [request setValue:@"https://a9dff57310a1c009a.app.workbuddy.host/" forHTTPHeaderField:@"Referer"];
     __weak typeof(self) weakSelf = self;
     NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
