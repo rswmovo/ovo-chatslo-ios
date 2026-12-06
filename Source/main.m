@@ -9745,6 +9745,8 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 @property (nonatomic, strong) UIView *audioBars;
 @property (nonatomic, strong) UILabel *audioTime;
 @property (nonatomic, strong) UIImageView *audioIcon;
+@property (nonatomic, strong) UIImageView *cardAvatar;
+@property (nonatomic, strong) UILabel *cardInitial;
 - (void)configureAudio:(BOOL)isAudio message:(NSDictionary *)message mine:(BOOL)mine;
 - (void)showUploadRing:(double)progress;
 - (void)hideUploadRing;
@@ -9941,6 +9943,18 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     self.audioBars.hidden = YES;
     self.audioBars.backgroundColor = [UIColor clearColor];
     [self.bubble addSubview:self.audioBars];
+
+    self.cardAvatar = [[UIImageView alloc] initWithFrame:CGRectZero];
+    self.cardAvatar.hidden = YES;
+    self.cardAvatar.contentMode = UIViewContentModeScaleAspectFill;
+    self.cardAvatar.clipsToBounds = YES;
+    self.cardAvatar.backgroundColor = M3PrimaryContainer();
+    [self.bubble addSubview:self.cardAvatar];
+
+    self.cardInitial = LBL(CGRectZero, @"", 15, UIFontWeightSemibold, M3Primary());
+    self.cardInitial.textAlignment = NSTextAlignmentCenter;
+    self.cardInitial.hidden = YES;
+    [self.bubble addSubview:self.cardInitial];
 
     self.audioIcon = [[UIImageView alloc] initWithFrame:CGRectZero];
     self.audioIcon.image = [UIImage systemImageNamed:@"waveform"];
@@ -12190,6 +12204,9 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     if (!text.length) { text = LGPreviewText(message); }
     cell.bubble.hidden = NO;
     cell.textLabel2.hidden = NO;
+    cell.cardAvatar.hidden = YES;
+    cell.cardInitial.hidden = YES;
+    cell.cardAvatar.image = nil;
     cell.textLabel2.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
     cell.textLabel2.numberOfLines = 0;
     cell.textLabel2.textAlignment = NSTextAlignmentLeft;
@@ -12295,7 +12312,7 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     } else if ([type isEqualToString:@"dice"]) {
         bubbleWidth = 90; bubbleHeight = 90;
     } else if ([type isEqualToString:@"card"]) {
-        bubbleWidth = 216; bubbleHeight = 84;
+        bubbleWidth = 232; bubbleHeight = 84;
     } else if ([type isEqualToString:@"sticker"]) {
         bubbleWidth = 96; bubbleHeight = 96;
     } else if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) {
@@ -12412,18 +12429,36 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
         NSString *cardDesc = STR(card[@"desc"]);
         if (!cardDesc.length) { cardDesc = groupCard ? @"点击加入群聊" : @"点击查看资料"; }
         NSMutableAttributedString *cardText = [[NSMutableAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@\n", cardName] attributes:@{
-            NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold],
+            NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightMedium],
             NSForegroundColorAttributeName: M3OnSurface()
         }];
-        [cardText appendAttributedString:[[NSAttributedString alloc] initWithString:cardDesc attributes:@{
-            NSFontAttributeName: [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular],
+        [cardText appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@\n", groupCard ? @"群名片" : @"个人名片"] attributes:@{
+            NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
             NSForegroundColorAttributeName: M3Variant()
         }]];
+        [cardText appendAttributedString:[[NSAttributedString alloc] initWithString:cardDesc attributes:@{
+            NSFontAttributeName: [UIFont systemFontOfSize:10.5 weight:UIFontWeightRegular],
+            NSForegroundColorAttributeName: M3Variant()
+        }]];
+        CGFloat cAv = 40;
+        cell.cardAvatar.hidden = NO;
+        cell.cardInitial.hidden = NO;
+        cell.cardAvatar.frame = CGRectMake(11, 11, cAv, cAv);
+        cell.cardAvatar.layer.cornerRadius = groupCard ? 12 : cAv / 2;
+        cell.cardInitial.frame = CGRectMake(11, 11, cAv, cAv);
+        cell.cardInitial.text = cardName.length ? [cardName substringToIndex:1] : @"?";
+        NSString *cardAvatarURL = AbsoluteURL(STR(card[@"avatar"]));
+        if (cardAvatarURL.length) {
+            __weak ChatCell *weakCardCell = cell;
+            [LGMedia imageFor:cardAvatarURL completion:^(UIImage *image) {
+                if (image) { weakCardCell.cardAvatar.image = image; weakCardCell.cardInitial.text = @""; }
+            }];
+        }
         cell.textLabel2.hidden = NO;
         cell.textLabel2.attributedText = cardText;
-        cell.textLabel2.numberOfLines = 2;
+        cell.textLabel2.numberOfLines = 3;
         cell.textLabel2.textAlignment = NSTextAlignmentLeft;
-        cell.textLabel2.frame = CGRectMake(13, 12, bubbleWidth - 26, bubbleHeight - 24);
+        cell.textLabel2.frame = CGRectMake(11 + cAv + 10, 11, bubbleWidth - (11 + cAv + 10) - 11, bubbleHeight - 22);
     } else {
         [cell hideUploadRing];
         cell.textLabel2.hidden = NO;
