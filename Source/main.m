@@ -1237,6 +1237,7 @@ static NSData *LGE2EUnwrapDEK(NSString *b64, NSInteger fromUid) {
 
 /* 把明文包成 E1: 密文；没有任何可用公钥时返回 nil（调用方退回明文） */
 static NSString *LGE2ESeal(NSString *text, NSString *quoteName, NSString *quoteText, NSArray *uids) {
+    return nil;   /* 加密已停用：一律明文发送 */
     NSMutableDictionary *payload = [NSMutableDictionary dictionary];
     payload[@"t"] = text ?: @"";
     if (quoteText.length) { payload[@"qt"] = quoteText; }
@@ -1306,6 +1307,9 @@ static void LGE2EUploadPub(void) {
 }
 
 static void LGE2EEnsurePubkeys(NSArray *uids, void (^done)(void)) {
+    /* 加密停用后不再上传公钥、不再拉公钥 */
+    dispatch_async(dispatch_get_main_queue(), ^{ if (done) { done(); } });
+    return;
     LGE2EUploadPub();
     NSMutableArray *missing = [NSMutableArray array];
     for (id one in uids) {
@@ -10075,6 +10079,9 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
         [self.typingBar addSubview:dot];
     }
     UIButton *typingText = BTN(CGRectMake(168, 2, 90, 20), @"正在输入", nil, nil);
+    /* BTN 默认带浅灰底，这里整条都是透明的，别让四个字单独挂个色块 */
+    typingText.backgroundColor = [UIColor clearColor];
+    typingText.layer.cornerRadius = 0;
     typingText.tag = 9820;
     typingText.titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular];
     [typingText setTitleColor:M3Variant() forState:UIControlStateNormal];
@@ -10539,7 +10546,7 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
         NSDictionary *box = LGE2EOpen(content, from);
         if (!box) {
             NSMutableDictionary *w = [m mutableCopy];
-            w[@"content"] = @"🔒 这条解不开，缺对方公钥";
+            w[@"content"] = @"（这条消息无法显示）";
             [out addObject:w];
             if (![need containsObject:@(from)]) { [need addObject:@(from)]; }
             continue;
