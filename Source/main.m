@@ -861,14 +861,12 @@ static NSInteger LGLineCount(NSString *text) {
     return lines;
 }
 static BOOL LGTextIsLong(NSString *text) {
-    return text.length > 900 || LGLineCount(text) > 24;
+    return text.length > 100;
 }
 static NSString *LGFoldText(NSString *text) {
     if (!text.length) { return @""; }
-    NSUInteger limit = MIN((NSUInteger)600, text.length);
-    NSRange r = [text rangeOfString:@"\n" options:NSBackwardsSearch range:NSMakeRange(0, limit)];
-    NSUInteger cut = (r.location != NSNotFound && r.location > 200) ? r.location : limit;
-    return [[text substringToIndex:cut] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSUInteger limit = MIN((NSUInteger)100, text.length);
+    return [[text substringToIndex:limit] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
 /* 发送单独一条连接池：长轮询/图片请求排队时不会把 /send 堵到超时 */
@@ -10663,16 +10661,21 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     NSMutableDictionary *conv = [self conv];
     NSArray *all = conv[@"messages"] ?: @[];
     NSArray *hidden = [[NSUserDefaults standardUserDefaults] arrayForKey:LGMsgHiddenKey(self.convKey)] ?: @[];
-    if (hidden.count) {
-        NSMutableArray *kept = [NSMutableArray array];
-        for (NSDictionary *m in all) {
-            if (![hidden containsObject:STR(m[@"id"])]) { [kept addObject:m]; }
-        }
-        self.messages = [self e2eDecoded:kept];
-    } else {
-        self.messages = [self e2eDecoded:all];
+    NSMutableArray *tagged = [NSMutableArray array];
+    for (NSDictionary *m in all) {
+        if (hidden.count && [hidden containsObject:STR(m[@"id"])]) { continue; }
+        NSMutableDictionary *cp = [m mutableCopy];
+        cp[@"_lgExpanded"] = @([self.lgExpandedIds containsObject:STR(m[@"id"])]);
+        [tagged addObject:cp];
     }
+    self.messages = [self e2eDecoded:tagged];
     [self.table reloadData];
+}
+
+- (NSMutableSet *)lgExpandedIds {
+    static NSMutableSet *set = nil;
+    if (!set) { set = [NSMutableSet set]; }
+    return set;
 }
 
 - (void)hideMessage:(NSDictionary *)message {
@@ -12141,13 +12144,18 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) { return 176 + extra + quoteH + ([type isEqualToString:@"image"] ? 38 : 0); }
     NSString *text = STR(message[@"content"]);
     if (!text.length) { text = LGPreviewText(message); }
-    if (LGTextIsLong(text)) { text = LGFoldText(text); }
+    BOOL lgExpanded = [message[@"_lgExpanded"] boolValue];
+    CGFloat lgExtra = 0;
+    if (LGTextIsLong(text)) {
+        if (!lgExpanded) { text = LGFoldText(text); }
+        lgExtra = 20;
+    }
     CGFloat maxWidth = MIN(280, width - 112);
     CGRect rect = [text boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
                                      options:NSStringDrawingUsesLineFragmentOrigin
                                   attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]}
                                      context:nil];
-    return MAX(52, top + ceil(rect.size.height) + 18 + 22);
+    return MAX(52, top + ceil(rect.size.height) + 18 + 22 + lgExtra);
 }
 
 /* 同一个人连续发言（5 分钟内）只在第一条显示头像和名字 */
@@ -12419,9 +12427,19 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     } else {
         [cell hideUploadRing];
         cell.textLabel2.hidden = NO;
-        BOOL folded = LGTextIsLong(text);
-        NSString *shown = folded ? [LGFoldText(text) stringByAppendingString:@"\n\n…… 点一下看全文"] : text;
-        cell.textLabel2.attributedText = [self mentionStyledText:shown mine:mine];
+        BOOL longText = LGTextIsLong(text);
+        BOOL expanded = [message[@"_lgExpanded"] boolValue];
+        BOOL folded = longText && !expanded;
+        NSString *shown = folded ? [LGFoldText(text) stringByAppendingString:@"…"] : text;
+        NSMutableAttributedString *attr = [[self mentionStyledText:shown mine:mine] mutableCopy];
+        if (longText) {
+            NSString *action = expanded ? @"\n收起" : @"\n展开";
+            [attr appendAttributedString:[[NSAttributedString alloc] initWithString:action attributes:@{
+                NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold],
+                NSForegroundColorAttributeName: expanded ? M3Variant() : M3Primary()
+            }]];
+        }
+        cell.textLabel2.attributedText = attr;
         cell.textLabel2.frame = CGRectMake(13, 9, bubbleWidth - 26, bubbleHeight - 18);
     }
 
@@ -12487,7 +12505,12 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     NSDictionary *message = self.messages[indexPath.row];
     if ([message[@"failed"] boolValue]) { [self resendMessage:message]; return; }
     if (LGTextIsLong(STR(message[@"content"])) && [STR(message[@"type"]) isEqualToString:@"text"]) {
-        [self showFullText:STR(message[@"content"])];
+        NSString *mid = STR(message[@"id"]);
+        if (mid.length) {
+            if ([self.lgExpandedIds containsObject:mid]) { [self.lgExpandedIds removeObject:mid]; }
+            else { [self.lgExpandedIds addObject:mid]; }
+            [self reloadMessages];
+        }
         return;
     }
     if ([STR(message[@"type"]) isEqualToString:@"image"] || [STR(message[@"type"]) isEqualToString:@"sticker"]) {
