@@ -1522,6 +1522,7 @@ static void LGPreloadStickers(void) {
 @interface AnnouncementViewController : UIViewController <UITextViewDelegate>
 @property (nonatomic, strong) UITextView *textView;
 @property (nonatomic, strong) UITextField *editField;
+@property (nonatomic, strong) UIButton *setButton;
 @end
 
 @interface AppearanceViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
@@ -10320,6 +10321,54 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardWillHide:)
                                                  name:UIKeyboardWillHideNotification object:nil];
     [self reloadMessages];
+    [self syncHistoryFromServer];
+}
+
+/* 打开会话先向服务器要完整记录，再和本地合并 */
+- (void)syncHistoryFromServer {
+    if (LGIsGuest() || ![LGSession token].length) { return; }
+    NSMutableDictionary *conv = [self conv];
+    BOOL isGroup = [STR(conv[@"type"]) isEqualToString:@"g"];
+    NSString *path = isGroup
+        ? [NSString stringWithFormat:@"/history?gid=%@&limit=400", conv[@"gid"] ?: @0]
+        : [NSString stringWithFormat:@"/history?to=%@&limit=400", conv[@"peer"] ?: @0];
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:path completion:^(NSDictionary *json, NSError *error) {
+        NSArray *remote = [json[@"messages"] isKindOfClass:[NSArray class]] ? json[@"messages"] : nil;
+        if (!remote.count) { return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            NSMutableDictionary *c = [self_ conv];
+            NSMutableArray *local = [c[@"messages"] mutableCopy] ?: [NSMutableArray array];
+            NSMutableSet *ids = [NSMutableSet set];
+            for (NSDictionary *m in local) {
+                NSString *i = STR(m[@"id"]);
+                if (i.length) { [ids addObject:i]; }
+            }
+            BOOL added = NO;
+            for (NSDictionary *raw in remote) {
+                if (![raw isKindOfClass:[NSDictionary class]]) { continue; }
+                NSMutableDictionary *m = [raw mutableCopy];
+                NSString *mid = STR(m[@"id"]);
+                if (!mid.length || [ids containsObject:mid]) { continue; }
+                m[@"mine"] = @([STR(m[@"from"]) integerValue] == [LGMeId() integerValue]);
+                NSString *av = STR(m[@"from_avatar"]);
+                if (av.length) { m[@"avatar"] = av; }
+                [local addObject:m];
+                [ids addObject:mid];
+                added = YES;
+            }
+            if (!added) { return; }
+            [local sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+                double ta = [a[@"ts"] doubleValue], tb = [b[@"ts"] doubleValue];
+                return ta < tb ? NSOrderedAscending : (ta > tb ? NSOrderedDescending : NSOrderedSame);
+            }];
+            c[@"messages"] = local;
+            [[LGChatStore shared] save];
+            [self_ reloadMessages];
+        });
+    }];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -15689,12 +15738,17 @@ static void LGGroupPrefetch(NSInteger gid) {
             NSDictionary *notice = [json[@"notice"] isKindOfClass:[NSDictionary class]] ? json[@"notice"] : @{};
             NSString *text = STR(notice[@"text"]);
             self.textView.text = text.length ? text : @"暂无公告";
+            BOOL admin = [json[@"is_admin"] boolValue] || (json[@"is_admin"] && [STR(json[@"is_admin"]) integerValue] == 1);
+            self.editField.hidden = !admin;
+            self.setButton.hidden = !admin;
+            self.editField.placeholder = admin ? @"管理员可在此发布公告" : @"";
         });
     }];
 
     self.editField = FIELD(CGRectMake(16, 282, w - 32, 44), @"管理员可在此发布公告", NO);
     [self.view addSubview:self.editField];
-    [self.view addSubview:FILLED(CGRectMake(16, 340, w - 32, 46), @"发布公告（管理员）", self, @selector(setTapped))];
+    self.setButton = FILLED(CGRectMake(16, 340, w - 32, 46), @"发布公告（管理员）", self, @selector(setTapped));
+    [self.view addSubview:self.setButton];
     [self.view addSubview:BTN(CGRectMake(16, 400, w - 32, 44), @"刷新", self, @selector(refreshTapped))];
 }
 
