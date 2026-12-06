@@ -12200,9 +12200,14 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     BOOL mine = ([message[@"from"] integerValue] == [LGMeId() integerValue]);
     BOOL grouped = [self isGroup];
     CGFloat width = tableView.bounds.size.width;
-    NSString *text = STR(message[@"content"]);
-    if (!text.length) { text = LGPreviewText(message); }
+    NSString *origText = STR(message[@"content"]);
+    if (!origText.length) { origText = LGPreviewText(message); }
+    BOOL lgLongText = LGTextIsLong(origText);
+    BOOL lgExpandedText = [message[@"_lgExpanded"] boolValue];
+    /* 这里必须和 heightForMessage 用同一份文本，否则气泡会按全文撑到几千像素 */
+    NSString *text = (lgLongText && !lgExpandedText) ? LGFoldText(origText) : origText;
     cell.bubble.hidden = NO;
+    [[cell.contentView viewWithTag:7600] setHidden:YES];
     cell.textLabel2.hidden = NO;
     cell.cardAvatar.hidden = YES;
     cell.cardInitial.hidden = YES;
@@ -12324,7 +12329,7 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
                                       attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]}
                                          context:nil];
         bubbleWidth = MIN(maxWidth, MAX(44, ceil(rect.size.width) + 26));
-        bubbleHeight = ceil(rect.size.height) + 18;
+        bubbleHeight = ceil(rect.size.height) + 18 + (lgLongText ? 20 : 0);
     }
 
     CGFloat top = header ? 26 : 8;
@@ -12462,10 +12467,10 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
     } else {
         [cell hideUploadRing];
         cell.textLabel2.hidden = NO;
-        BOOL longText = LGTextIsLong(text);
-        BOOL expanded = [message[@"_lgExpanded"] boolValue];
+        BOOL longText = lgLongText;
+        BOOL expanded = lgExpandedText;
         BOOL folded = longText && !expanded;
-        NSString *shown = folded ? [LGFoldText(text) stringByAppendingString:@"…"] : text;
+        NSString *shown = folded ? [text stringByAppendingString:@"…"] : text;
         NSMutableAttributedString *attr = [[self mentionStyledText:shown mine:mine] mutableCopy];
         if (longText) {
             NSString *action = expanded ? @"\n收起" : @"\n展开";
