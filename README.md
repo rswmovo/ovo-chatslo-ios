@@ -45,3 +45,8 @@ Copyright (C) 2026 rswmovo
 The shipped build uses `Source/main.m` (single-file Objective-C, current version 2.4.48).
 The per-directory files under `Source/` are an older split layout kept for reference and
 are not part of the build.
+
+
+## App icon
+
+`Assets/AppIcon/` 下是图标源文件（40/60/76/83.5 各倍图 + 1024 母版），构建时拷进 `Payload/LiquidGlass.app/`。
