@@ -5820,9 +5820,11 @@ static NSString *LGContentWithoutTags(NSString *content) {
                                                  name:LGCoinsChangedNote object:nil];
     [self.view addSubview:self.coinBar];
 
-    self.statLabel = LBL(CGRectMake(24, 216, self.view.bounds.size.width - 48, 24), @"我的视频 · 加载中", 14, UIFontWeightMedium, M3OnSurface());
+    self.statLabel = LBL(CGRectMake(24, 216, self.view.bounds.size.width - 48, 24), @"", 14, UIFontWeightMedium, M3OnSurface());
+    self.statLabel.hidden = YES;
     [self.view addSubview:self.statLabel];
-    self.vaccLabel = LBL(CGRectMake(24, 246, self.view.bounds.size.width - 48, 24), @"视频号 · 加载中", 13, UIFontWeightRegular, M3Variant());
+    self.vaccLabel = LBL(CGRectMake(24, 246, self.view.bounds.size.width - 48, 24), @"", 13, UIFontWeightRegular, M3Variant());
+    self.vaccLabel.hidden = YES;
     [self.view addSubview:self.vaccLabel];
 
     [self buildFeatureList];
@@ -5921,11 +5923,11 @@ static NSString *LGContentWithoutTags(NSString *content) {
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
         if ([json[@"ok"] isEqual:@NO]) {
-            self_.vaccLabel.text = @"视频号：未开通";
+            self_.vaccLabel.text = @"";
             return;
         }
         NSDictionary *account = [json[@"account"] isKindOfClass:[NSDictionary class]] ? json[@"account"] : nil;
-        if (!account) { self_.vaccLabel.text = @"视频号：未开通"; return; }
+        if (!account) { self_.vaccLabel.text = @""; return; }
         NSString *vaccName = STR(account[@"name"]);
         self_.vaccLabel.text = [NSString stringWithFormat:@"视频号 · %@", vaccName.length ? vaccName : @"未命名"];
         NSString *avatar = AbsoluteURL(account[@"avatar"]);
@@ -5985,8 +5987,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
         @{@"title": @"我的资料", @"desc": @"昵称、头像、签名", @"symbol": @"person.crop.circle", @"cls": @"ProfileEditViewController"},
         @{@"title": @"我的二维码", @"desc": @"加好友扫码", @"symbol": @"qrcode", @"cls": @"ProfileQRCodeViewController"},
         @{@"title": @"授权管理", @"desc": @"查看已授权的 OVO 应用", @"symbol": @"checkmark.shield", @"cls": @"AuthCenterViewController"},
-        @{@"title": @"我的视频号", @"desc": @"主页、作品、关注", @"symbol": @"play.rectangle.on.rectangle", @"cls": @"VaccHomeViewController"},
-        @{@"title": @"发布动态 / 视频", @"desc": @"发一条动态或视频", @"symbol": @"square.and.arrow.up", @"cls": @"PublishViewController"},
+        @{@"title": @"发布动态", @"desc": @"发一条动态", @"symbol": @"square.and.arrow.up", @"cls": @"PublishViewController"},
         @{@"title": @"提到我的", @"desc": @"群里 @ 我的消息", @"symbol": @"at", @"cls": @"LGMentionsViewController"},
         @{@"title": @"好友", @"desc": @"好友房与新的好友请求", @"symbol": @"person.2.fill", @"cls": @"AddFriendViewController"},
         @{@"title": @"每日签到", @"desc": @"签到与排行榜", @"symbol": @"checkmark.seal", @"cls": @"CheckinViewController"},
@@ -6679,7 +6680,16 @@ static NSString *LGForumTagsText(NSDictionary *post) {
     self.hasMore = YES;
     CGFloat w = self.view.bounds.size.width;
 
-    UILabel *title = LBL(CGRectMake(24, 62, 200, 30), @"论坛", 26, UIFontWeightBold, M3OnSurface());
+    /* 论坛并进通讯录后是 push 进来的，需要返回键 */
+    CGFloat titleX = 24;
+    if (self.navigationController) {
+        UIButton *back = BTN(CGRectMake(10, 58, 40, 36), @"‹", self, @selector(forumBackTapped));
+        back.titleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightMedium];
+        [back setTitleColor:M3OnSurface() forState:UIControlStateNormal];
+        [self.view addSubview:back];
+        titleX = 56;
+    }
+    UILabel *title = LBL(CGRectMake(titleX, 62, 200, 30), @"论坛", 26, UIFontWeightBold, M3OnSurface());
     [self.view addSubview:title];
 
     UIButton *search = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -6754,6 +6764,8 @@ static NSString *LGForumTagsText(NSDictionary *post) {
         [self.view bringSubviewToFront:fab];
     }
 }
+
+- (void)forumBackTapped { [self.navigationController popViewControllerAnimated:YES]; }
 
 - (void)reloadPosts {
     self.page = 0;
@@ -8814,7 +8826,7 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
 
-    [self.view addSubview:LBL(CGRectMake(24, 58, 200, 32), @"聊天", 26, UIFontWeightBold, M3OnSurface())];
+    [self.view addSubview:LBL(CGRectMake(24, 58, 200, 32), @"好友", 26, UIFontWeightBold, M3OnSurface())];
 
     UIButton *addFriend = BTN(CGRectMake(w - 96, 58, 38, 34), @"", self, @selector(addFriendTapped));
     [addFriend setImage:[UIImage systemImageNamed:@"person.badge.plus"] forState:UIControlStateNormal];
@@ -11765,8 +11777,8 @@ static void LGWarmupSocial(void) {
 }
 
 - (void)buildAttachMenu {
-    NSArray *items = @[@"表情", @"相册", @"视频", @"语音", @"名片"];
-    NSArray *symbols = @[@"face.smiling", @"photo", @"video", @"mic", @"person.crop.rectangle"];
+    NSArray *items = @[@"表情", @"相册", @"语音", @"名片"];
+    NSArray *symbols = @[@"face.smiling", @"photo", @"mic", @"person.crop.rectangle"];
     CGFloat rowH = 44;
     UIView *menu = [[UIView alloc] initWithFrame:CGRectZero];
     menu.tag = 9500;
@@ -11808,8 +11820,7 @@ static void LGWarmupSocial(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.08 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (index == 0) { [weakSelf stickerTapped]; }
         else if (index == 1) { [weakSelf imageTapped]; }
-        else if (index == 2) { [weakSelf videoTapped]; }
-        else if (index == 3) { [weakSelf voiceModeTapped]; }
+        else if (index == 2) { [weakSelf voiceModeTapped]; }
         else { [weakSelf cardTapped]; }
     });
 }
@@ -17930,16 +17941,166 @@ static NSString *LGChatMediaDir(void) {
 - (instancetype)initWithUser:(NSDictionary *)user;
 @end
 
+@interface LGContactsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) NSMutableArray *friends;
+@property (nonatomic, assign) NSInteger notifUnread;
+@property (nonatomic, copy) void (^onNotifyLoaded)(NSInteger unread);
+@property (nonatomic, copy) void (^onOpenForum)(void);
+@property (nonatomic, copy) void (^onOpenNotif)(void);
+- (void)reload;
+@end
+
+@implementation LGContactsViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    CGFloat w = self.view.bounds.size.width;
+    UILabel *title = LBL(CGRectMake(24, 52, 200, 32), @"通讯录", 26, UIFontWeightBold, M3OnSurface());
+    [self.view addSubview:title];
+
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 92, w, self.view.bounds.size.height - 92)
+                                              style:UITableViewStylePlain];
+    self.table.backgroundColor = [UIColor clearColor];
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.rowHeight = 60;
+    [self.view addSubview:self.table];
+    [self reload];
+}
+
+- (void)reload {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            NSArray *users = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
+            NSMutableArray *list = [NSMutableArray array];
+            NSMutableArray *urls = [NSMutableArray array];
+            for (NSDictionary *u in users) {
+                if (![u isKindOfClass:[NSDictionary class]]) { continue; }
+                [list addObject:u];
+                NSString *avatar = AbsoluteURL(STR(u[@"avatar"]));
+                if (avatar.length) { [urls addObject:avatar]; }
+            }
+            self_.friends = list;
+            [LGMedia prefetch:urls limit:80];
+            [self_.table reloadData];
+        });
+    }];
+    [LGAPI get:@"/notifications" completion:^(NSDictionary *json, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            NSArray *items = [json[@"notifications"] isKindOfClass:[NSArray class]] ? json[@"notifications"] : nil;
+            NSInteger unread = 0;
+            for (NSDictionary *n in items) { if (![n[@"read"] boolValue]) { unread++; } }
+            self_.notifUnread = unread;
+            [self_.table reloadData];
+            if (self_.onNotifyLoaded) { self_.onNotifyLoaded(unread); }
+        });
+    }];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return section == 0 ? 2 : (NSInteger)self.friends.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 34; }
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    UIView *head = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableView.bounds.size.width, 34)];
+    UILabel *label = LBL(CGRectMake(20, 8, 200, 20), section == 0 ? @"入口" : @"好友", 12, UIFontWeightSemibold, M3Variant());
+    [head addSubview:label];
+    return head;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.backgroundColor = [UIColor clearColor];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    CGFloat w = tableView.bounds.size.width;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, 2, w - 32, 56)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 16;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [cell.contentView addSubview:card];
+
+    if (indexPath.section == 0) {
+        BOOL forumRow = indexPath.row == 0;
+        UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(14, 18, 20, 20)];
+        icon.image = LGIconImage(forumRow ? @"text.bubble.fill" : @"bell.fill", 18);
+        icon.tintColor = M3Primary();
+        icon.contentMode = UIViewContentModeScaleAspectFit;
+        [card addSubview:icon];
+        UILabel *name = LBL(CGRectMake(44, 17, w - 160, 22), forumRow ? @"论坛" : @"消息", 15, UIFontWeightMedium, M3OnSurface());
+        [card addSubview:name];
+        if (!forumRow && self.notifUnread > 0) {
+            UILabel *badge = LBL(CGRectMake(w - 100, 19, 26, 18), [NSString stringWithFormat:@"%ld", (long)self.notifUnread],
+                                 10.5, UIFontWeightSemibold, [UIColor whiteColor]);
+            badge.textAlignment = NSTextAlignmentCenter;
+            badge.backgroundColor = M3Primary();
+            badge.layer.cornerRadius = 9;
+            badge.clipsToBounds = YES;
+            [card addSubview:badge];
+        }
+        UILabel *arrow = LBL(CGRectMake(w - 64, 18, 20, 20), @"›", 18, UIFontWeightRegular, M3Variant());
+        arrow.textAlignment = NSTextAlignmentCenter;
+        [card addSubview:arrow];
+    } else {
+        NSDictionary *user = self.friends[indexPath.row];
+        UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake(12, 8, 40, 40)];
+        avatar.backgroundColor = M3High();
+        avatar.layer.cornerRadius = 20;
+        avatar.clipsToBounds = YES;
+        avatar.contentMode = UIViewContentModeScaleAspectFill;
+        [card addSubview:avatar];
+        NSString *uid = STR(user[@"id"]);
+        NSString *name = LGRemarkGet([uid integerValue]) ?: STR(user[@"name"]);
+        UILabel *initial = LBL(CGRectMake(12, 8, 40, 40), name.length ? [name substringToIndex:1] : @"?",
+                               15, UIFontWeightSemibold, M3Primary());
+        initial.textAlignment = NSTextAlignmentCenter;
+        [card addSubview:initial];
+        NSString *avatarURL = AbsoluteURL(STR(user[@"avatar"]));
+        if (avatarURL.length) {
+            [LGMedia imageFor:avatarURL completion:^(UIImage *image) {
+                if (image) { avatar.image = image; initial.text = @""; }
+            }];
+        }
+        UILabel *label = LBL(CGRectMake(64, 10, w - 120, 20), name, 15, UIFontWeightMedium, M3OnSurface());
+        [card addSubview:label];
+        NSString *metaText = STR(user[@"signature"]);
+        if (!metaText.length) { metaText = [NSString stringWithFormat:@"UID %@", uid]; }
+        UILabel *meta = LBL(CGRectMake(64, 30, w - 120, 16), metaText, 11, UIFontWeightRegular, M3Variant());
+        [card addSubview:meta];
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section == 0) {
+        if (indexPath.row == 0) { if (self.onOpenForum) { self.onOpenForum(); } }
+        else { if (self.onOpenNotif) { self.onOpenNotif(); } }
+        return;
+    }
+    NSDictionary *user = self.friends[indexPath.row];
+    [self.navigationController pushViewController:[[UserProfileViewController alloc] initWithUser:user] animated:YES];
+}
+
+@end
+
 @interface MainTabController : UIViewController <UINavigationControllerDelegate>
 @property (nonatomic, strong) UIView *container;
 @property (nonatomic, strong) LGBar *bar;
 @property (nonatomic, strong) UINavigationController *chatNav;
 @property (nonatomic, strong) ChatListViewController *chat;
-@property (nonatomic, strong) FeedViewController *feed;
-@property (nonatomic, strong) SearchViewController *search;
-@property (nonatomic, strong) UINavigationController *videoSearchNav;
-@property (nonatomic, strong) AIChatViewController *ai;
-@property (nonatomic, strong) UINavigationController *aiNav;
+@property (nonatomic, strong) LGContactsViewController *contacts;
+@property (nonatomic, strong) UINavigationController *contactsNav;
 @property (nonatomic, strong) ForumViewController *forum;
 @property (nonatomic, strong) NotifViewController *notif;
 @property (nonatomic, strong) MeViewController *me;
@@ -18618,15 +18779,9 @@ static __weak CallViewController *gCurrentCall = nil;
     self.chatNav = [[UINavigationController alloc] initWithRootViewController:self.chat];
     self.chatNav.navigationBarHidden = YES;
 
-    self.feed = [[FeedViewController alloc] init];
-    /* 视频搜索挪到论坛右上角，底栏这一格换成 AI 问答 */
-    self.search = [[SearchViewController alloc] initWithMoments:@[]];
-    UINavigationController *videoNav = [[UINavigationController alloc] initWithRootViewController:self.search];
-    videoNav.navigationBarHidden = YES;
-    self.videoSearchNav = videoNav;
-    self.ai = [[AIChatViewController alloc] init];
-    self.aiNav = [[UINavigationController alloc] initWithRootViewController:self.ai];
-    self.aiNav.navigationBarHidden = YES;
+    self.contacts = [[LGContactsViewController alloc] init];
+    self.contactsNav = [[UINavigationController alloc] initWithRootViewController:self.contacts];
+    self.contactsNav.navigationBarHidden = YES;
     self.forum = [[ForumViewController alloc] init];
     self.notif = [[NotifViewController alloc] init];
     self.me = [[MeViewController alloc] init];
@@ -18642,23 +18797,26 @@ static __weak CallViewController *gCurrentCall = nil;
         weakSelf.notifUnread = unread;
         [weakSelf refreshBadge];
     };
-    /* AI 页左上角的消息入口 */
-    __weak typeof(self) weakAI = self;
-    self.ai.onMessages = ^{
-        MainTabController *strong = weakAI;
+    /* 通讯录：论坛与消息都从这里进 */
+    __weak typeof(self) weakContacts = self;
+    __weak typeof(self) weakTab = self;
+    self.contacts.onOpenForum = ^{
+        MainTabController *strong = weakContacts;
         if (!strong) { return; }
-        [strong.aiNav pushViewController:strong.notif animated:YES];
+        [strong.contactsNav pushViewController:strong.forum animated:YES];
+        [strong.forum reloadPosts];
     };
-    /* 论坛右上角的放大镜：打开原来的视频搜索 */
-    __weak typeof(self) weakForum = self;
-    self.forum.onSearch = ^{
-        MainTabController *strong = weakForum;
+    self.contacts.onOpenNotif = ^{
+        MainTabController *strong = weakContacts;
         if (!strong) { return; }
-        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:strong.search];
-        nav.navigationBarHidden = YES;
-        nav.modalPresentationStyle = UIModalPresentationFullScreen;
-        strong.search.onBack = ^{ [nav dismissViewControllerAnimated:YES completion:nil]; };
-        [strong presentViewController:nav animated:YES completion:nil];
+        [strong.contactsNav pushViewController:strong.notif animated:YES];
+        [strong.notif loadNotifs];
+    };
+    self.contacts.onNotifyLoaded = ^(NSInteger unread) {
+        MainTabController *strong = weakTab;
+        if (!strong) { return; }
+        strong.notifUnread = unread;
+        [strong refreshBadge];
     };
     self.me.onLogout = ^{
         MainTabController *strong = weakSelf;
@@ -18670,13 +18828,12 @@ static __weak CallViewController *gCurrentCall = nil;
                         animations:^{ [window makeKeyAndVisible]; } completion:nil];
     };
 
-    self.bar = [[LGBar alloc] initWithTitles:@[LGT(@"聊天"), LGT(@"视频"), LGT(@"AI"), LGT(@"论坛"), LGT(@"我的")]
-                                    symbols:@[@"bubble.left.and.bubble.right.fill", @"play.rectangle.fill",
-                                              @"sparkles", @"text.bubble.fill", @"person.crop.circle.fill"]];
+    self.bar = [[LGBar alloc] initWithTitles:@[@"好友", @"通讯录", @"我的"]
+                                    symbols:@[@"bubble.left.and.bubble.right.fill", @"person.2.fill", @"person.crop.circle.fill"]];
     self.bar.badgeIndex = 0;
     self.bar.onSelect = ^(NSInteger index) { [weakSelf switchTo:index]; };
     self.chatNav.delegate = self;
-    self.aiNav.delegate = self;
+    self.contactsNav.delegate = self;
     self.meNav.delegate = self;
     [self.view addSubview:self.bar];
 
@@ -18705,7 +18862,7 @@ static __weak CallViewController *gCurrentCall = nil;
 - (void)navigationController:(UINavigationController *)navigationController willShowViewController:(UIViewController *)viewController animated:(BOOL)animated {
     BOOL isRoot = (navigationController == self.chatNav && viewController == self.chat) ||
                   (navigationController == self.meNav && viewController == self.me) ||
-                  (navigationController == self.aiNav && viewController == self.ai);
+                  (navigationController == self.contactsNav && viewController == self.contacts);
     self.bar.hidden = !isRoot;
     if (!isRoot) {
         self.chatNav.view.frame = self.container.bounds;
@@ -18740,7 +18897,6 @@ static __weak CallViewController *gCurrentCall = nil;
 }
 
 - (void)feedLoaded:(NSNotification *)note {
-    if (self.feed.moments) { [self.search updateMoments:self.feed.moments]; }
 }
 
 - (void)viewDidLayoutSubviews {
@@ -18773,17 +18929,14 @@ static __weak CallViewController *gCurrentCall = nil;
         self.bar.frame = CGRectMake(16, h - self.view.safeAreaInsets.bottom - 78, w - 32, 66);
     }
     [self.bar lgApplyStyle:barStyle];
-    /* AI 页的输入条要抬到选择栏上面 */
-    self.ai.bottomInset = MAX(0, h - self.bar.frame.origin.y);
-    if (self.ai.viewIfLoaded) { [self.ai.view setNeedsLayout]; }
     if (self.current == (UIViewController *)self.chatNav || self.current == (UIViewController *)self.meNav ||
-        self.current == (UIViewController *)self.aiNav) {
+        self.current == (UIViewController *)self.contactsNav) {
         self.current.view.frame = self.container.bounds;
     }
 }
 
 - (void)switchTo:(NSInteger)index {
-    NSArray *pages = @[self.chatNav, self.feed, self.aiNav, self.forum, self.meNav];
+    NSArray *pages = @[self.chatNav, self.contactsNav, self.meNav];
     /* 关键：切 tab 只切显示，不销毁也不重建页面，视频播放器与已下载内容都保留 */
     for (UIViewController *page in pages) {
         if (page.view.superview != self.container || !page.parentViewController) {
@@ -18796,15 +18949,13 @@ static __weak CallViewController *gCurrentCall = nil;
     }
     UIViewController *target = pages[index];
     self.current = target;
-    self.feed.onScreen = (index == 1);
-    if (index == 1) { [self.feed resumePlayback]; } else { [self.feed pausePlayback]; }
+    if (index == 1) { [self.contacts reload]; }
     [self.bar setSelectedIndex:index animated:YES];
     /* 切 tab 时按各自的栈深度恢复底栏可见性（搜索栈里 push 了消息页时保持隐藏） */
     UINavigationController *nav = [target isKindOfClass:[UINavigationController class]] ? (UINavigationController *)target : nil;
     self.bar.hidden = (nav && nav.viewControllers.count > 1);
     if (nav) { nav.view.frame = self.container.bounds; }
-    if (index == 3) { [self.forum reloadPosts]; }
-    if (index == 1) { [self checkVacc]; }
+
 }
 
 - (void)checkVacc {
@@ -18819,9 +18970,7 @@ static __weak CallViewController *gCurrentCall = nil;
         vacc.modalPresentationStyle = UIModalPresentationFullScreen;
         vacc.onDone = ^{
             self_.vaccChecked = NO;
-            [vacc dismissViewControllerAnimated:YES completion:^{
-                [self_.feed loadFeed];
-            }];
+            [vacc dismissViewControllerAnimated:YES completion:nil];
         };
         [self_ presentViewController:vacc animated:YES completion:nil];
     }];

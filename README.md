@@ -1,37 +1,44 @@
 # ovo-chatslo iOS
 
-Native iOS client written in Objective-C with UIKit. No web views, no hybrid wrapper.
+iOS 客户端，Objective-C + UIKit，纯原生视图。
 
-## Layout
+## 结构
 
-    Source/
-      App/         app entry, tab bar controller, splash, onboarding
-      Chat/        conversation list, thread, message cell, store, poller, groups
-      Feed/        vertical video feed, player, composer, comments
-      Forum/       forum list, detail, composer
-      AI/          lmvool v1 chat
-      Vacc/        video channel home, notifications, favorites
-      Settings/    profile, appearance, language, font, storage, legal, admin
-      Common/      LGCore (palette, text factory, networking helpers), LGAPI, shared views, sticker tray
+    Source/main.m            全部界面与逻辑（单文件）
+    Assets/AppIcon/          图标源文件（40/60/76/83.5 各倍图 + 1024 母版）
 
-## Build
+## 构建
 
-Open the Sources in Xcode, link UIKit / Foundation / AVFoundation / CoreImage /
-Photos / Speech / UserNotifications / Security, and set the bundle identifier.
-`Info.plist` is included at the repository root.
+用 clang 以 ARC 编译 `Source/main.m`，链接 UIKit / Foundation / CoreGraphics /
+QuartzCore / AVFoundation / Photos / Speech / UserNotifications / WebKit / Security /
+CoreMedia / CoreVideo / ImageIO / CoreText / UniformTypeIdentifiers / CoreLocation /
+AudioToolbox / LocalAuthentication / MessageUI / Contacts / EventKit / MapKit /
+CoreML / Vision / Accelerate，打进 `Payload/LiquidGlass.app/` 后压缩为 ipa。
 
-## Configuration
+## 配置
 
-Endpoint and client key live in `Source/Common/LGCore.m`. The committed values are
-placeholders; fill in your own before shipping.
+接口地址与分享码在 `Source/main.m` 顶部附近的 `kShareCode` / `LGShareURL()`，
+仓库里提交的是占位值，发版前自行填。
 
+## 界面
+
+底部三个入口：好友、通讯录、我的。论坛与消息都在通讯录里打开。
 
 ## Releases
 
 | 版本 | 说明 |
 | --- | --- |
-| 2.3.1 | 群资料进群即预取，打开群资料秒开（本地缓存 5 分钟，后台静默刷新）；修复评论发送按钮空内容仍可点、安卓设置自动更新开关触发整页重建的控件问题 |
-| 2.0 | 视频评论发送按钮改为圆角；功能中心新增「自动更新」（启动时检查 GitHub Release，发现新版本提示下载） |
+| 2.4.63 | 底栏改好友/通讯录/我的；论坛与消息移入通讯录；下线视频与 AI 入口；附件菜单去掉视频；气泡配色按参考对齐 |
+| 2.4.62 | 聊天消息格注册左滑引用手势 |
+| 2.4.61 | 气泡宽高与文字渲染共用同一份富文本；启动预热好友与头像 |
+| 2.4.60 | 折叠消息把「展开」行计入高度，文字不再被裁 |
+| 2.4.59 | 气泡高度与列表高度统一按折叠文本计算；隐藏残留播放按钮 |
+| 2.4.58 | 名片气泡加头像与三行文案 |
+| 2.4.57 | 超过 100 字自动折叠，点开可展开 |
+| 2.4.56 | 超长消息防卡死 |
+| 2.4.54 | 历史消息同步、公告权限 |
+| 2.3.1 | 群资料进群即预取，打开群资料秒开 |
+| 2.0 | 功能中心新增自动更新 |
 | 1.0 | 首个公开发布 |
 
 ## License
@@ -39,14 +46,3 @@ placeholders; fill in your own before shipping.
 GNU General Public License v3.0 — see [LICENSE](LICENSE).
 
 Copyright (C) 2026 rswmovo
-
-## Build source
-
-The shipped build uses `Source/main.m` (single-file Objective-C, current version 2.4.48).
-The per-directory files under `Source/` are an older split layout kept for reference and
-are not part of the build.
-
-
-## App icon
-
-`Assets/AppIcon/` 下是图标源文件（40/60/76/83.5 各倍图 + 1024 母版），构建时拷进 `Payload/LiquidGlass.app/`。
