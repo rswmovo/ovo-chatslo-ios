@@ -218,6 +218,24 @@ static UIColor *M3OnSurface(void) {
     return LGAdaptive([UIColor colorWithRed:0.106 green:0.090 blue:0.157 alpha:1.0],
                       [UIColor colorWithRed:0.902 green:0.882 blue:0.914 alpha:1.0]);
 }
+/* 气泡配色：按参考实现的主色容器 / 高层面色，不随主题种子漂移 */
+static UIColor *M3BubbleMine(void) {
+    return LGAdaptive([UIColor colorWithRed:0x81/255.0 green:0xA0/255.0 blue:0xEB/255.0 alpha:1.0],
+                      [UIColor colorWithRed:0x39/255.0 green:0x42/255.0 blue:0x57/255.0 alpha:1.0]);
+}
+static UIColor *M3BubbleMineInk(void) {
+    return LGAdaptive([UIColor colorWithRed:0x09/255.0 green:0x15/255.0 blue:0x33/255.0 alpha:1.0],
+                      [UIColor colorWithRed:0x8B/255.0 green:0xA8/255.0 blue:0xF0/255.0 alpha:1.0]);
+}
+static UIColor *M3BubbleOther(void) {
+    return LGAdaptive([UIColor colorWithRed:0xDB/255.0 green:0xDF/255.0 blue:0xE9/255.0 alpha:1.0],
+                      [UIColor colorWithRed:0x25/255.0 green:0x26/255.0 blue:0x28/255.0 alpha:1.0]);
+}
+static UIColor *M3BubbleOtherInk(void) {
+    return LGAdaptive([UIColor colorWithRed:0x1C/255.0 green:0x1C/255.0 blue:0x1F/255.0 alpha:1.0],
+                      [UIColor colorWithRed:0xE6/255.0 green:0xE9/255.0 blue:0xF0/255.0 alpha:1.0]);
+}
+
 static UIColor *M3Variant(void) {
     UIColor *d = LGTone(0.14, 0.400, 0.770);
     if (d) { return d; }
@@ -5997,18 +6015,13 @@ static NSString *LGContentWithoutTags(NSString *content) {
         @{@"title": @"更换字体", @"desc": @"上传字体文件并全局切换", @"symbol": @"textformat.size", @"cls": @"FontSettingsViewController"},
         @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群", @"symbol": @"info.circle", @"cls": @"AboutViewController"},
         @{@"title": @"自动更新", @"desc": @"从 GitHub 检查并下载新版本", @"symbol": @"arrow.triangle.2.circlepath", @"cls": @"LGUpdateViewController"},
-        @{@"title": @"网络诊断", @"desc": @"服务器连通性与网速测试", @"symbol": @"wifi", @"cls": @"SpeedTestViewController"},
         @{@"title": @"相册与存储空间", @"desc": @"查看占用、清理缓存与聊天记录", @"symbol": @"internaldrive", @"cls": @"StorageViewController"},
         @{@"title": @"修改密码", @"desc": @"账号安全", @"symbol": @"lock.rotation", @"cls": @"ChangePasswordViewController"},
         @{@"title": @"绑定邮箱", @"desc": @"用于找回账号与重置密码", @"symbol": @"envelope", @"cls": @"LGBindEmailViewController"},
         @{@"title": @"应用锁", @"desc": @"Face ID / 设备密码解锁", @"symbol": @"lock.shield", @"cls": @"LGAppLockSettingsViewController"},
 
-        @{@"title": @"二维码登录", @"desc": @"扫码登录其他设备", @"symbol": @"qrcode", @"cls": @"QRLoginViewController"},
         @{@"title": @"贡献者", @"desc": @"项目贡献名单", @"symbol": @"heart", @"cls": @"ContributorsViewController"}
     ] mutableCopy];
-    if ([LGMeId() integerValue] == 1) {
-        [items addObject:@{@"title": @"管理员", @"desc": @"封禁、下架、备份", @"symbol": @"shield.lefthalf.fill", @"cls": @"AdminViewController"}];
-    }
     [items addObject:@{@"title": @"退出登录", @"desc": @"退出当前账号", @"symbol": @"rectangle.portrait.and.arrow.right", @"cls": @""}];
     return items;
 }
@@ -8850,12 +8863,11 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     self.searchField.rightViewMode = UITextFieldViewModeAlways;
     [self.view addSubview:self.searchField];
 
-    self.segment = [[UISegmentedControl alloc] initWithItems:@[@"好友", @"联系人"]];
-    self.segment.frame = CGRectMake(20, 154, w - 40, 34);
+    /* 好友页不再放「好友 / 联系人」切换，联系人统一走通讯录 */
+    if (!self.segment) {
+        self.segment = [[UISegmentedControl alloc] initWithItems:@[@"好友"]];
+    }
     self.segment.selectedSegmentIndex = 0;
-    self.segment.tintColor = M3Primary();
-    [self.segment addTarget:self action:@selector(segmentChanged) forControlEvents:UIControlEventValueChanged];
-    [self.view addSubview:self.segment];
 
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.table.backgroundColor = [UIColor clearColor];
@@ -8925,9 +8937,8 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
-    self.table.frame = CGRectMake(0, 198, w, self.view.bounds.size.height - 198 - 110);
+    self.table.frame = CGRectMake(0, 154, w, self.view.bounds.size.height - 154 - 110);
     self.searchField.frame = CGRectMake(20, 100, w - 40, 42);
-    self.segment.frame = CGRectMake(20, 154, w - 40, 34);
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -10706,7 +10717,23 @@ static void LGWarmupSocial(void) {
         NSString *avatar = [[LGChatStore shared] avatarForConv:c];
         if (avatar.length) { [convURLs addObject:avatar]; }
     }
-    [LGMedia prefetch:convURLs limit:40];
+    /* 自己：先用缓存里的资料立刻渲染，再后台核对 */
+    NSMutableDictionary *cache = [[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"lg.profile.cache"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSMutableDictionary *me = [[LGSession user] mutableCopy] ?: [NSMutableDictionary dictionary];
+    for (NSString *k in @[@"name", @"avatar", @"coins", @"coin_infinite"]) {
+        if (!STR(me[k]).length && cache[k]) { me[k] = cache[k]; }
+    }
+    if (STR(me[@"avatar"]).length) { [convURLs addObject:STR(me[@"avatar"])]; }
+    /* 群成员头像：已缓存过的会话成员一并预热 */
+    for (NSDictionary *c in [[LGChatStore shared] sortedConversations]) {
+        NSArray *members = [c[@"members"] isKindOfClass:[NSArray class]] ? c[@"members"] : @[];
+        for (NSDictionary *m in members) {
+            if (![m isKindOfClass:[NSDictionary class]]) { continue; }
+            NSString *av = STR(m[@"avatar"]);
+            if (av.length) { [convURLs addObject:av]; }
+        }
+    }
+    [LGMedia prefetch:convURLs limit:60];
     [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
         NSArray *friends = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
         if (!friends.count) { return; }
@@ -10726,7 +10753,26 @@ static void LGWarmupSocial(void) {
         }
         [[LGChatStore shared] save];
         [LGMedia prefetch:urls limit:80];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
     }];
+    /* 后台核对自己的名字/头像/积分，变了就回写本地缓存并刷新界面 */
+    NSString *uid = STR([LGSession user][@"id"]);
+    if (uid.length) {
+        [LGAPI get:[NSString stringWithFormat:@"/profile?id=%@", uid] completion:^(NSDictionary *json, NSError *error) {
+            NSDictionary *user = [json[@"user"] isKindOfClass:[NSDictionary class]] ? json[@"user"] : nil;
+            if (!user) { return; }
+            NSMutableDictionary *merged = [[LGSession user] mutableCopy] ?: [NSMutableDictionary dictionary];
+            for (NSString *k in @[@"name", @"avatar", @"coins", @"coin_infinite", @"bio"]) {
+                if (user[k]) { merged[k] = user[k]; }
+            }
+            NSData *data = [NSJSONSerialization dataWithJSONObject:merged options:0 error:nil];
+            [[NSUserDefaults standardUserDefaults] setObject:data forKey:@"lg.user"];
+            [[NSUserDefaults standardUserDefaults] setObject:merged forKey:@"lg.profile.cache"];
+            if (STR(merged[@"avatar"]).length) { [LGMedia prefetch:@[STR(merged[@"avatar"])] limit:2]; }
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"LGProfileDidChange" object:nil];
+        }];
+    }
 }
 
 - (void)reloadMessages {
@@ -12213,7 +12259,7 @@ static void LGWarmupSocial(void) {
 }
 
 /* 渲染用的最终富文本：折叠、省略号、“展开/收起”行，一处生成、两处共用 */
-static NSAttributedString *LGChatText(NSDictionary *message) {
+static NSAttributedString *LGChatText(NSDictionary *message, BOOL mine) {
     NSString *raw = STR(message[@"content"]);
     if (!raw.length) { raw = LGPreviewText(message); }
     BOOL longText = LGTextIsLong(raw);
@@ -12221,7 +12267,7 @@ static NSAttributedString *LGChatText(NSDictionary *message) {
     NSString *shown = (longText && !expanded) ? [LGFoldText(raw) stringByAppendingString:@"…"] : raw;
     UIFont *font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
     NSMutableAttributedString *out = [[NSMutableAttributedString alloc] initWithString:(shown ?: @"")
-        attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: M3OnSurface()}];
+        attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: (mine ? M3BubbleMineInk() : M3BubbleOtherInk())}];
     if ([shown containsString:@"@"]) {
         NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"@[^\\s@]+" options:0 error:nil];
         NSString *me = STR([LGSession user][@"name"]);
@@ -12253,7 +12299,7 @@ static NSAttributedString *LGChatText(NSDictionary *message) {
     if ([type isEqualToString:@"dice"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"sticker"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) { return 176 + extra + quoteH + ([type isEqualToString:@"image"] ? 38 : 0); }
-    NSAttributedString *attr = LGChatText(message);
+    NSAttributedString *attr = LGChatText(message, NO);
     CGFloat maxWidth = MIN(280, width - 112);
     CGRect rect = [attr boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
                                      options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
@@ -12413,7 +12459,7 @@ static NSAttributedString *LGChatText(NSDictionary *message) {
         bubbleWidth = 150; bubbleHeight = 128;
     } else {
         CGFloat maxWidth = MIN(280, width - 112);
-        NSAttributedString *attrText = LGChatText(message);
+        NSAttributedString *attrText = LGChatText(message, mine);
         CGRect rect = [attrText boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
                                              options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
                                              context:nil];
@@ -12449,7 +12495,7 @@ static NSAttributedString *LGChatText(NSDictionary *message) {
         cell.onQuoteTap = nil;
         cell.quoteMessageId = nil;
     }
-    cell.bubble.backgroundColor = mine ? M3PrimaryContainer() : M3High();
+    cell.bubble.backgroundColor = mine ? M3BubbleMine() : M3BubbleOther();
     __weak typeof(self) weakSelfSwipe = self;
     cell.onSwipeQuote = ^{
         [weakSelfSwipe quoteMessage:message];
@@ -12556,7 +12602,7 @@ static NSAttributedString *LGChatText(NSDictionary *message) {
     } else {
         [cell hideUploadRing];
         cell.textLabel2.hidden = NO;
-        cell.textLabel2.attributedText = LGChatText(message);
+        cell.textLabel2.attributedText = LGChatText(message, mine);
         cell.textLabel2.frame = CGRectMake(13, 9, bubbleWidth - 26, bubbleHeight - 18);
     }
 
@@ -14042,11 +14088,8 @@ static void LGUploadImageProgress(UIImage *image, void (^progress)(double), void
         @{@"title": @"修改密码", @"desc": @"/change_password", @"cls": @"ChangePasswordViewController"},
         @{@"title": @"插件广场", @"desc": @"列表 / 我的 / 上传 / 审核", @"cls": @"PluginsViewController"},
 
-        @{@"title": @"二维码登录", @"desc": @"/qr_new /qr_poll /qr_cancel", @"cls": @"QRLoginViewController"},
         @{@"title": @"更换字体", @"desc": @"上传字体文件并全局切换", @"cls": @"FontSettingsViewController"},
-        @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群 1125435355", @"cls": @"AboutViewController"},
-        @{@"title": @"贡献者", @"desc": @"/contributors", @"cls": @"ContributorsViewController"},
-        @{@"title": @"管理员", @"desc": @"封禁 / 下架 / 备份", @"cls": @"AdminViewController"}
+        @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群 1125435355", @"cls": @"AboutViewController"}
     ];
 }
 
@@ -14320,19 +14363,6 @@ static void LGGroupPrefetch(NSInteger gid) {
         [noticeCard addSubview:edit];
     }
     y += 92 + 12;
-
-    /* 3. 全局禁言 */
-    UIView *muteCard = [self cardWithFrame:CGRectMake(pad, y, cw, 58)];
-    [self.scroll addSubview:muteCard];
-    UILabel *muteLabel = LBL(CGRectMake(18, 19, cw - 96, 20), @"全员禁言", 14.5, UIFontWeightMedium, M3OnSurface());
-    [muteCard addSubview:muteLabel];
-    UISwitch *muteSwitch = [[UISwitch alloc] initWithFrame:CGRectMake(cw - 66, 13, 51, 31)];
-    muteSwitch.onTintColor = M3Primary();
-    muteSwitch.on = [self.group[@"mute_all"] boolValue];
-    muteSwitch.enabled = [self canManage];
-    [muteSwitch addTarget:self action:@selector(muteAllChanged:) forControlEvents:UIControlEventValueChanged];
-    [muteCard addSubview:muteSwitch];
-    y += 58 + 12;
 
     /* 4. 群成员网格 */
     NSArray *members = [self members];
@@ -22717,6 +22747,27 @@ void LGAppLockPresentIfNeeded(void) {
     [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 }
 
+/* 当前最顶层可见控制器，避免对无宿主/正在过渡的控制器 present 导致崩溃 */
+static UIViewController *LGTopVisibleController(void) {
+    UIWindow *key = nil;
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        if (w.isKeyWindow) { key = w; break; }
+    }
+    if (!key) {
+        for (UIWindow *w in UIApplication.sharedApplication.windows) {
+            if (w.rootViewController) { key = w; break; }
+        }
+    }
+    UIViewController *vc = key.rootViewController;
+    if ([vc isKindOfClass:UITabBarController.class]) {
+        vc = [(UITabBarController *)vc selectedViewController] ?: vc;
+    }
+    while (vc.presentedViewController) {
+        vc = vc.presentedViewController;
+    }
+    return vc;
+}
+
 - (void)showAnnouncementIfNeeded {
     [LGAPI get:@"/announcement" completion:^(NSDictionary *json, NSError *error) {
         if (error) { return; }
@@ -22738,8 +22789,11 @@ void LGAppLockPresentIfNeeded(void) {
                     [[NSUserDefaults standardUserDefaults] setBool:YES forKey:seenKey];
                 }]];
             }
-            UIWindow *window = UIApplication.sharedApplication.windows.firstObject;
-            [window.rootViewController presentViewController:alert animated:YES completion:nil];
+            /* 启动瞬间窗口可能还在过渡、或已弹着别的弹窗；直接取 firstObject 会崩，这里取最顶层可见控制器 */
+            UIViewController *top = LGTopVisibleController();
+            if (!top || !top.view.window || top.isBeingPresented || top.isBeingDismissed) { return; }
+            if (top.presentedViewController) { return; }
+            [top presentViewController:alert animated:YES completion:nil];
         });
     }];
 }
