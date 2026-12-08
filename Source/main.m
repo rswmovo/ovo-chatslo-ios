@@ -2311,9 +2311,23 @@ static UIImage *LGIconImage(NSString *symbol, CGFloat size) {
     UIImage *cached = [cache objectForKey:url];
     if (cached) { completion(cached); return; }
     NSString *path = [[self dir] stringByAppendingPathComponent:[self keyFor:url]];
-    if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
-        UIImage *image = [UIImage imageWithContentsOfFile:path];
-        if (image) { [cache setObject:image forKey:url]; completion(image); return; }
+    /* 磁盘查文件和解码不能在主线程做：列表滚动时几十个头像一起读盘就是卡顿源 */
+    if (![NSThread isMainThread]) {
+        if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
+            UIImage *image = [UIImage imageWithContentsOfFile:path];
+            if (image) { [cache setObject:image forKey:url]; completion(image); return; }
+        }
+    } else {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            UIImage *diskImage = nil;
+            if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
+                diskImage = [UIImage imageWithContentsOfFile:path];
+            }
+            if (diskImage) {
+                [cache setObject:diskImage forKey:url];
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(diskImage); });
+            }
+        });
     }
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LGShareURL(url)]];
     request.timeoutInterval = 20;
@@ -5998,6 +6012,16 @@ static NSString *LGContentWithoutTags(NSString *content) {
         y += 68;
     }
     scroll.contentSize = CGSizeMake(w, y + 20);
+
+    /* 退出登录固定在最下面，永远看得见 */
+    UIButton *logout = BTN(CGRectMake(16, self.view.bounds.size.height - 118, w - 32, 48), @"退出登录", self, @selector(logoutTapped));
+    logout.backgroundColor = [UIColor colorWithRed:0.98 green:0.90 blue:0.90 alpha:1.0];
+    [logout setTitleColor:[UIColor colorWithRed:0.72 green:0.15 blue:0.12 alpha:1.0] forState:UIControlStateNormal];
+    logout.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    logout.layer.cornerRadius = 16;
+    logout.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
+    logout.tag = 8902;
+    [self.view addSubview:logout];
 }
 
 - (NSArray *)featureItems {
@@ -6020,7 +6044,6 @@ static NSString *LGContentWithoutTags(NSString *content) {
         @{@"title": @"绑定邮箱", @"desc": @"用于找回账号与重置密码", @"symbol": @"envelope", @"cls": @"LGBindEmailViewController"},
         @{@"title": @"应用锁", @"desc": @"Face ID / 设备密码解锁", @"symbol": @"lock.shield", @"cls": @"LGAppLockSettingsViewController"},
 
-        @{@"title": @"贡献者", @"desc": @"项目贡献名单", @"symbol": @"heart", @"cls": @"ContributorsViewController"}
     ] mutableCopy];
     [items addObject:@{@"title": @"退出登录", @"desc": @"退出当前账号", @"symbol": @"rectangle.portrait.and.arrow.right", @"cls": @""}];
     return items;
@@ -7912,6 +7935,9 @@ static NSString *LGForumTagsText(NSDictionary *post) {
 @property (nonatomic, strong) UILabel *quoteBarLabel;
 @property (nonatomic, assign) NSTimeInterval lastTypingSent;
 @property (nonatomic, strong) NSTimer *typingResetTimer;
+@property (nonatomic, strong) UIButton *unreadPill;
+@property (nonatomic, assign) NSInteger firstUnreadRow;
+@property (nonatomic, strong) NSString *readAnchorId;
 - (instancetype)initWithKey:(NSString *)key;
 @end
 
@@ -10129,6 +10155,17 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
 
+    /* 未读胶囊：自己不在时有新消息或被 @，点一下跳到第一条未读 */
+    self.unreadPill = BTN(CGRectMake(0, 0, 178, 32), @"", self, @selector(unreadPillTapped));
+    self.unreadPill.backgroundColor = M3Primary();
+    self.unreadPill.layer.cornerRadius = 16;
+    self.unreadPill.layer.cornerCurve = kCACornerCurveContinuous;
+    self.unreadPill.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    [self.unreadPill setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    self.unreadPill.hidden = YES;
+    self.unreadPill.tag = 8901;
+    [self.view addSubview:self.unreadPill];
+
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 100)];
     [self.view addSubview:header];
 
@@ -10535,6 +10572,7 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    [self markAllRead];
     [self stopPeerTimer];
     if (self.input.text.length && ![self.convKey isEqualToString:kLGPreviewKey]) {
         NSMutableDictionary *conv0 = [self conv];
@@ -10609,6 +10647,12 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     CGFloat typingBottom = self.quoteMessage ? composerTop - 38 : composerTop - 2;
     self.typingBar.frame = CGRectMake(12, typingBottom - 28, w - 24, 28);
     self.table.frame = CGRectMake(0, tableTop, w, MAX(60, composerTop - tableTop - 8));
+    if (self.unreadPill) {
+        CGFloat pillW = MAX(120, self.unreadPill.titleLabel.intrinsicContentSize.width + 40);
+        self.unreadPill.frame = CGRectMake((w - pillW) / 2, tableTop + 8, pillW, 32);
+        [self.view bringSubviewToFront:self.unreadPill];
+        if (self.typingBar && !self.typingBar.hidden) { [self.view bringSubviewToFront:self.typingBar]; }
+    }
 }
 
 - (void)keyboardWillChange:(NSNotification *)note {
@@ -10733,7 +10777,9 @@ static void LGWarmupSocial(void) {
             if (av.length) { [convURLs addObject:av]; }
         }
     }
-    [LGMedia prefetch:convURLs limit:60];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [LGMedia prefetch:convURLs limit:24];
+    });
     [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
         NSArray *friends = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
         if (!friends.count) { return; }
@@ -10752,7 +10798,7 @@ static void LGWarmupSocial(void) {
             people[uid] = entry;
         }
         [[LGChatStore shared] save];
-        [LGMedia prefetch:urls limit:80];
+        [LGMedia prefetch:urls limit:30];
         [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
     }];
     /* 后台核对自己的名字/头像/积分，变了就回写本地缓存并刷新界面 */
@@ -10797,7 +10843,8 @@ static void LGWarmupSocial(void) {
         NSString *avatar = AbsoluteURL(STR([LGChatStore shared].people[from][@"avatar"]));
         if (avatar.length) { [avatarURLs addObject:avatar]; }
     }
-    if (avatarURLs.count) { [LGMedia prefetch:avatarURLs limit:40]; }
+    if (avatarURLs.count) { [LGMedia prefetch:avatarURLs limit:16]; }
+    [self updateNewMsgPill];
 }
 
 - (NSMutableSet *)lgExpandedIds {
@@ -10946,6 +10993,11 @@ static void LGWarmupSocial(void) {
 }
 
 - (void)storeChanged {
+    /* 合并短时间内的多次通知，避免一次拉取触发十几遍整表重载（卡死就出在这） */
+    static NSTimeInterval lastRun = 0;
+    NSTimeInterval now = [NSDate date].timeIntervalSince1970;
+    if (now - lastRun < 0.25) { return; }
+    lastRun = now;
     dispatch_async(dispatch_get_main_queue(), ^{
         BOOL wasNearBottom = self.stickBottom;
         [self reloadMessages];
@@ -10958,6 +11010,77 @@ static void LGWarmupSocial(void) {
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
     CGFloat distance = scrollView.contentSize.height - scrollView.contentOffset.y - scrollView.bounds.size.height;
     self.stickBottom = distance < 90;
+    if (self.stickBottom && self.unreadPill && !self.unreadPill.hidden) {
+        [self markAllRead];
+    }
+}
+
+- (NSString *)readKey {
+    return [@"lg.read." stringByAppendingString:self.convKey ?: @""];
+}
+
+- (void)updateNewMsgPill {
+    if (!self.unreadPill) { return; }
+    NSString *anchor = [[NSUserDefaults standardUserDefaults] stringForKey:[self readKey]];
+    if (!anchor.length || self.stickBottom) {
+        self.unreadPill.hidden = YES;
+        self.firstUnreadRow = NSNotFound;
+        return;
+    }
+    NSInteger idx = NSNotFound;
+    for (NSUInteger i = 0; i < self.messages.count; i++) {
+        if ([STR(self.messages[i][@"id"]) isEqualToString:anchor]) { idx = (NSInteger)i; break; }
+    }
+    if (idx == NSNotFound) {
+        /* 锚点消息已经不在（被清理），不打扰用户 */
+        self.unreadPill.hidden = YES;
+        self.firstUnreadRow = NSNotFound;
+        return;
+    }
+    NSInteger start = idx + 1;
+    NSInteger unread = (NSInteger)self.messages.count - start;
+    if (unread <= 0) {
+        self.unreadPill.hidden = YES;
+        self.firstUnreadRow = NSNotFound;
+        return;
+    }
+    BOOL mentioned = NO;
+    NSString *meId = STR([LGSession user][@"id"]);
+    for (NSInteger i = start; i < (NSInteger)self.messages.count; i++) {
+        NSDictionary *m = self.messages[i];
+        if ([STR(m[@"from"]) isEqualToString:meId]) { continue; }
+        NSString *text = STR(m[@"content"]);
+        if (text.length && meId.length && [text rangeOfString:[@"@" stringByAppendingString:STR([LGSession user][@"name"])]].location != NSNotFound) { mentioned = YES; }
+        NSArray *ms = [m[@"mentions"] isKindOfClass:[NSArray class]] ? m[@"mentions"] : @[];
+        for (id one in ms) {
+            if ([STR(one) isEqualToString:meId]) { mentioned = YES; break; }
+        }
+    }
+    self.firstUnreadRow = start;
+    NSString *title = mentioned
+        ? [NSString stringWithFormat:@"有人提到你 · %ld 条新消息", (long)unread]
+        : [NSString stringWithFormat:@"%ld 条新消息", (long)unread];
+    [self.unreadPill setTitle:title forState:UIControlStateNormal];
+    self.unreadPill.hidden = NO;
+    [self.view bringSubviewToFront:self.unreadPill];
+}
+
+- (void)markAllRead {
+    if (!self.messages.count) { return; }
+    NSString *lastId = STR([self.messages.lastObject objectForKey:@"id"]);
+    if (!lastId.length) { return; }
+    [[NSUserDefaults standardUserDefaults] setObject:lastId forKey:[self readKey]];
+    self.unreadPill.hidden = YES;
+}
+
+- (void)unreadPillTapped {
+    if (self.firstUnreadRow == NSNotFound || self.firstUnreadRow >= (NSInteger)self.messages.count) {
+        [self markAllRead];
+        return;
+    }
+    NSIndexPath *path = [NSIndexPath indexPathForRow:self.firstUnreadRow inSection:0];
+    [self.table scrollToRowAtIndexPath:path atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+    [self markAllRead];
 }
 
 - (void)scrollToBottomAnimated:(BOOL)animated {
@@ -12259,7 +12382,23 @@ static void LGWarmupSocial(void) {
 }
 
 /* 渲染用的最终富文本：折叠、省略号、“展开/收起”行，一处生成、两处共用 */
+static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine);
+
 static NSAttributedString *LGChatText(NSDictionary *message, BOOL mine) {
+    static NSCache *attrCache = nil;
+    static dispatch_once_t aOnce;
+    dispatch_once(&aOnce, ^{ attrCache = [[NSCache alloc] init]; attrCache.countLimit = 300; });
+    NSString *akey = [NSString stringWithFormat:@"%@|%d|%d|%lu", STR(message[@"id"]), mine ? 1 : 0,
+                      [message[@"_lgExpanded"] boolValue] ? 1 : 0,
+                      (unsigned long)[STR(message[@"content"]) hash]];
+    NSAttributedString *cachedAttr = [attrCache objectForKey:akey];
+    if (cachedAttr) { return cachedAttr; }
+    NSAttributedString *built = LGChatTextBuild(message, mine);
+    if (built) { [attrCache setObject:built forKey:akey]; }
+    return built;
+}
+
+static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     NSString *raw = STR(message[@"content"]);
     if (!raw.length) { raw = LGPreviewText(message); }
     BOOL longText = LGTextIsLong(raw);
@@ -12289,6 +12428,22 @@ static NSAttributedString *LGChatText(NSDictionary *message, BOOL mine) {
 }
 
 + (CGFloat)heightForMessage:(NSDictionary *)message width:(CGFloat)width group:(BOOL)group header:(BOOL)header {
+    static NSMutableDictionary *heightCache = nil;
+    static dispatch_once_t hOnce;
+    dispatch_once(&hOnce, ^{ heightCache = [NSMutableDictionary dictionary]; });
+    NSString *cacheKey = [NSString stringWithFormat:@"%@|%.0f|%d|%d|%d|%lu",
+                          STR(message[@"id"]), width, header ? 1 : 0, group ? 1 : 0,
+                          [message[@"_lgExpanded"] boolValue] ? 1 : 0,
+                          (unsigned long)[STR(message[@"content"]) hash]];
+    NSNumber *hit = heightCache[cacheKey];
+    if (hit) { return hit.doubleValue; }
+    CGFloat h = [self heightForMessageUncached:message width:width group:group header:header];
+    if (heightCache.count > 600) { [heightCache removeAllObjects]; }
+    heightCache[cacheKey] = @(h);
+    return h;
+}
+
++ (CGFloat)heightForMessageUncached:(NSDictionary *)message width:(CGFloat)width group:(BOOL)group header:(BOOL)header {
     NSString *type = STR(message[@"type"]);
     CGFloat top = header ? 30 : 10;
     if ([message[@"recalled"] boolValue]) { return 34; }
