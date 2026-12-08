@@ -6014,11 +6014,11 @@ static NSString *LGContentWithoutTags(NSString *content) {
     scroll.contentSize = CGSizeMake(w, y + 20);
 
     /* 退出登录固定在最下面，永远看得见 */
-    UIButton *logout = BTN(CGRectMake(16, self.view.bounds.size.height - 118, w - 32, 48), @"退出登录", self, @selector(logoutTapped));
-    logout.backgroundColor = [UIColor colorWithRed:0.98 green:0.90 blue:0.90 alpha:1.0];
+    UIButton *logout = BTN(CGRectMake(16, self.view.bounds.size.height - 108, w - 32, 40), @"退出登录", self, @selector(logoutTapped));
+    logout.backgroundColor = [UIColor clearColor];
     [logout setTitleColor:[UIColor colorWithRed:0.72 green:0.15 blue:0.12 alpha:1.0] forState:UIControlStateNormal];
     logout.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    logout.layer.cornerRadius = 16;
+    logout.layer.cornerRadius = 0;
     logout.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
     logout.tag = 8902;
     [self.view addSubview:logout];
@@ -7938,6 +7938,7 @@ static NSString *LGForumTagsText(NSDictionary *post) {
 @property (nonatomic, strong) UIButton *unreadPill;
 @property (nonatomic, assign) NSInteger firstUnreadRow;
 @property (nonatomic, strong) NSString *readAnchorId;
+@property (nonatomic, assign) NSInteger lgWindowSize;
 - (instancetype)initWithKey:(NSString *)key;
 @end
 
@@ -10142,7 +10143,7 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 
 - (instancetype)initWithKey:(NSString *)key {
     self = [super init];
-    if (self) { _convKey = [key copy]; }
+    if (self) { _convKey = [key copy]; _lgWindowSize = 80; }
     return self;
 }
 
@@ -10678,6 +10679,11 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [UIView animateWithDuration:(duration > 0 ? duration : 0.25) animations:^{ [weakSelf layoutChrome]; }];
 }
 
+- (void)loadEarlierTapped {
+    self.lgWindowSize += 80;
+    [self reloadMessages];
+}
+
 - (void)backTapped {
     [self.navigationController popViewControllerAnimated:YES];
 }
@@ -10761,22 +10767,9 @@ static void LGWarmupSocial(void) {
         NSString *avatar = [[LGChatStore shared] avatarForConv:c];
         if (avatar.length) { [convURLs addObject:avatar]; }
     }
-    /* 自己：先用缓存里的资料立刻渲染，再后台核对 */
-    NSMutableDictionary *cache = [[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"lg.profile.cache"] mutableCopy] ?: [NSMutableDictionary dictionary];
-    NSMutableDictionary *me = [[LGSession user] mutableCopy] ?: [NSMutableDictionary dictionary];
-    for (NSString *k in @[@"name", @"avatar", @"coins", @"coin_infinite"]) {
-        if (!STR(me[k]).length && cache[k]) { me[k] = cache[k]; }
-    }
+    /* 不再读本地缓存：每次启动直接向服务器拉，缓存只留头像图片本身 */
+    NSDictionary *me = [LGSession user];
     if (STR(me[@"avatar"]).length) { [convURLs addObject:STR(me[@"avatar"])]; }
-    /* 群成员头像：已缓存过的会话成员一并预热 */
-    for (NSDictionary *c in [[LGChatStore shared] sortedConversations]) {
-        NSArray *members = [c[@"members"] isKindOfClass:[NSArray class]] ? c[@"members"] : @[];
-        for (NSDictionary *m in members) {
-            if (![m isKindOfClass:[NSDictionary class]]) { continue; }
-            NSString *av = STR(m[@"avatar"]);
-            if (av.length) { [convURLs addObject:av]; }
-        }
-    }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [LGMedia prefetch:convURLs limit:24];
     });
@@ -10813,7 +10806,6 @@ static void LGWarmupSocial(void) {
             }
             NSData *data = [NSJSONSerialization dataWithJSONObject:merged options:0 error:nil];
             [[NSUserDefaults standardUserDefaults] setObject:data forKey:@"lg.user"];
-            [[NSUserDefaults standardUserDefaults] setObject:merged forKey:@"lg.profile.cache"];
             if (STR(merged[@"avatar"]).length) { [LGMedia prefetch:@[STR(merged[@"avatar"])] limit:2]; }
             [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
             [[NSNotificationCenter defaultCenter] postNotificationName:@"LGProfileDidChange" object:nil];
@@ -10832,7 +10824,16 @@ static void LGWarmupSocial(void) {
         cp[@"_lgExpanded"] = @([self.lgExpandedIds containsObject:STR(m[@"id"])]);
         [tagged addObject:cp];
     }
-    self.messages = [self e2eDecoded:tagged];
+    NSInteger totalCount = (NSInteger)tagged.count;
+    NSInteger start = MAX(0, totalCount - MAX(1, self.lgWindowSize));
+    NSMutableArray *windowed = [NSMutableArray array];
+    if (start > 0) {
+        [windowed addObject:@{@"type": @"more", @"hidden_count": @(start), @"id": @"more-row"}];
+    }
+    if (totalCount > 0) {
+        [windowed addObjectsFromArray:[tagged subarrayWithRange:NSMakeRange(start, totalCount - start)]];
+    }
+    self.messages = [self e2eDecoded:windowed];
     [self.table reloadData];
     NSMutableArray *avatarURLs = [NSMutableArray array];
     NSMutableSet *seenUids = [NSMutableSet set];
@@ -12451,6 +12452,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     CGFloat extra = reactions.count ? 22 : 0;
     id quoteValue = message[@"quote"];
     CGFloat quoteH = [quoteValue isKindOfClass:[NSDictionary class]] ? 34 : 0;
+    if ([type isEqualToString:@"more"]) { return 46; }
     if ([type isEqualToString:@"dice"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"sticker"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) { return 176 + extra + quoteH + ([type isEqualToString:@"image"] ? 38 : 0); }
@@ -12487,6 +12489,25 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     if (!cell) { cell = [[ChatCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"msg"]; }
     NSDictionary *message = self.messages[indexPath.row];
     NSString *type = STR(message[@"type"]);
+    if ([type isEqualToString:@"more"]) {
+        cell.bubble.hidden = YES;
+        cell.textLabel2.hidden = YES;
+        cell.avatarView.hidden = YES;
+        UILabel *more = [cell.contentView viewWithTag:8801];
+        if (!more) {
+            more = LBL(CGRectMake(0, 8, tableView.bounds.size.width, 30), @"", 12.5, UIFontWeightMedium, M3Variant());
+            more.tag = 8801;
+            more.textAlignment = NSTextAlignmentCenter;
+            more.userInteractionEnabled = YES;
+            [more addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(loadEarlierTapped)]];
+            [cell.contentView addSubview:more];
+        }
+        more.hidden = NO;
+        more.frame = CGRectMake(0, 8, tableView.bounds.size.width, 30);
+        more.text = [NSString stringWithFormat:@"查看更早消息（还有 %@ 条）", message[@"hidden_count"] ?: @0];
+        return cell;
+    }
+    [[cell.contentView viewWithTag:8801] removeFromSuperview];
     BOOL mine = ([message[@"from"] integerValue] == [LGMeId() integerValue]);
     BOOL grouped = [self isGroup];
     CGFloat width = tableView.bounds.size.width;
