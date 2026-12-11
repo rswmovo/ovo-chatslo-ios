@@ -6685,6 +6685,9 @@ static NSString *LGForumTagsText(NSDictionary *post) {
 @property (nonatomic, copy) NSString *replyToName;
 @property (nonatomic, assign) CGFloat keyboardTop;
 @property (nonatomic, assign) NSInteger detailTries;
+@property (nonatomic, assign) NSInteger repliesPage;
+@property (nonatomic, assign) BOOL repliesHasMore;
+@property (nonatomic, assign) BOOL repliesLoading;
 @property (nonatomic, strong) NSMutableArray *rows;
 @property (nonatomic, strong) NSMutableSet *expanded;
 @property (nonatomic, copy) void (^onChanged)(void);
@@ -6704,6 +6707,79 @@ static NSString *LGForumTagsText(NSDictionary *post) {
 @property (nonatomic, assign) BOOL uploading;
 @property (nonatomic, copy) void (^onPublished)(void);
 @end
+
+/* 论坛请求：连不上就静默重试，三次都挂才交给弹窗，中间不弹任何提示 */
+static void LGForumGet(NSString *path, NSInteger attempt, void (^done)(NSDictionary *json, NSError *error)) {
+    [LGAPI get:path completion:^(NSDictionary *json, NSError *error) {
+        BOOL failed = (error != nil) || ![json isKindOfClass:[NSDictionary class]] || [json[@"ok"] isEqual:@NO];
+        if (!failed) { done(json, nil); return; }
+        if (attempt < 3) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                LGForumGet(path, attempt + 1, done);
+            });
+            return;
+        }
+        NSError *err = error ?: [NSError errorWithDomain:@"LGNet" code:-1009
+                                                   userInfo:@{NSLocalizedDescriptionKey: @"连不上服务器"}];
+        done(nil, err);
+    }];
+}
+
+/* 连不上服务器：一个 X、一句提示，重试 / 退出 */
+static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^leave)(void)) {
+    if (!host || !host.view) { if (retry || leave) { } return; }
+    UIView *old = [host.view viewWithTag:8899];
+    if (old) { return; }
+    UIView *dim = [[UIView alloc] initWithFrame:host.view.bounds];
+    dim.tag = 8899;
+    dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.36];
+    dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [host.view addSubview:dim];
+
+    CGFloat w = MIN(host.view.bounds.size.width - 72, 300);
+    CGFloat h = 232;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake((host.view.bounds.size.width - w) / 2,
+                                                           (host.view.bounds.size.height - h) / 2, w, h)];
+    card.backgroundColor = M3Surface();
+    card.layer.cornerRadius = 24;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [dim addSubview:card];
+
+    UIView *ring = [[UIView alloc] initWithFrame:CGRectMake((w - 60) / 2, 26, 60, 60)];
+    ring.backgroundColor = M3Container();
+    ring.layer.cornerRadius = 30;
+    [card addSubview:ring];
+    UIImageView *x = [[UIImageView alloc] initWithFrame:CGRectMake(16, 16, 28, 28)];
+    x.image = [UIImage systemImageNamed:@"xmark"];
+    x.tintColor = M3Variant();
+    x.contentMode = UIViewContentModeScaleAspectFit;
+    [ring addSubview:x];
+
+    UILabel *msg = LBL(CGRectMake(16, 100, w - 32, 22), @"连不上服务器，请确认网络", 15, UIFontWeightSemibold, M3OnSurface());
+    msg.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:msg];
+    UILabel *sub = LBL(CGRectMake(16, 126, w - 32, 18), @"已经自动试了 3 次", 12, UIFontWeightRegular, M3Variant());
+    sub.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:sub];
+
+    UIButton *again = FILLED(CGRectMake(18, 162, (w - 46) / 2, 44), @"重试", nil, nil);
+    [again addTarget:nil action:nil forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:again];
+    UIButton *quit = BTN(CGRectMake(18 + (w - 46) / 2 + 10, 162, (w - 46) / 2, 44), @"退出", nil, nil);
+    quit.backgroundColor = M3Container();
+    [quit setTitleColor:M3OnSurface() forState:UIControlStateNormal];
+    [card addSubview:quit];
+
+    /* 用 block 直接挂在按钮上，免得再造两个 selector */
+    [again addAction:[UIAction actionWithHandler:^(__unused UIAction *a) {
+        [dim removeFromSuperview];
+        if (retry) { retry(); }
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [quit addAction:[UIAction actionWithHandler:^(__unused UIAction *a) {
+        [dim removeFromSuperview];
+        if (leave) { leave(); }
+    }] forControlEvents:UIControlEventTouchUpInside];
+}
 
 @implementation ForumViewController
 
@@ -6818,14 +6894,21 @@ static NSString *LGForumTagsText(NSDictionary *post) {
         [path appendFormat:@"&tag=%@", [self.tag stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]]];
     }
     __weak typeof(self) weakSelf = self;
-    [LGAPI get:path completion:^(NSDictionary *json, NSError *error) {
+    LGForumGet(path, 1, ^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
         self_.loading = NO;
         [self_.spinner stopAnimating];
         [self_.table.refreshControl endRefreshing];
-        if (error || [json[@"ok"] isEqual:@NO]) {
-            if (page == 1) { self_.hasMore = NO; [self_.table reloadData]; }
+        if (error || json == nil) {
+            if (page == 1) {
+                self_.hasMore = NO;
+                [self_.table reloadData];
+                LGShowNetFailDialog(self_, ^{ [self_ reloadPosts]; }, ^{
+                    if (self_.navigationController) { [self_.navigationController popViewControllerAnimated:YES]; }
+                    else { [self_ dismissViewControllerAnimated:YES completion:nil]; }
+                });
+            }
             return;
         }
         NSArray *list = [json[@"posts"] isKindOfClass:[NSArray class]] ? json[@"posts"] : @[];
@@ -6837,7 +6920,7 @@ static NSString *LGForumTagsText(NSDictionary *post) {
         [self_.table reloadData];
         if (page == 1) { LGForumReplyCacheReset(); }
         [self_ prefetchReplies:list];
-    }];
+    });
 }
 
 - (void)prefetchReplies:(NSArray *)list {
@@ -7020,31 +7103,24 @@ static NSString *LGForumTagsText(NSDictionary *post) {
 - (void)loadDetail {
     NSInteger pid = [self.post[@"id"] integerValue];
     __weak typeof(self) weakSelf = self;
-    [self loadReplies:pid];
-    [LGAPI get:[NSString stringWithFormat:@"/forum_post?id=%ld", (long)pid] completion:^(NSDictionary *json, NSError *error) {
+    /* 评论只先拉前 9 条，剩下的等滑到底再说 */
+    [self loadRepliesPage:1 more:NO];
+    NSString *path = [NSString stringWithFormat:@"/forum_post?id=%ld", (long)pid];
+    LGForumGet(path, 1, ^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
-        BOOL failed = (error || [json[@"ok"] isEqual:@NO] || ![json isKindOfClass:[NSDictionary class]]);
-        if (failed) {
-            /* 网络抖一下别就空着，自动补一次 */
-            self_.detailTries += 1;
-            if (self_.detailTries <= 2) {
-                [self_ performSelector:@selector(loadDetail) withObject:nil afterDelay:1.0];
-            } else {
-                LGToast(@"评论加载失败，下拉再试");
-            }
+        if (error || json == nil) {
+            LGShowNetFailDialog(self_, ^{ [self_ loadDetail]; },
+                                ^{ [self_ dismissViewControllerAnimated:YES completion:nil]; });
             return;
         }
         self_.detailTries = 0;
         NSDictionary *post = [json[@"post"] isKindOfClass:[NSDictionary class]] ? json[@"post"] : nil;
         if (post) { self_.post = post; }
-        NSArray *list = [json[@"replies"] isKindOfClass:[NSArray class]] ? json[@"replies"] : @[];
-        [self_.replies removeAllObjects];
-        [self_.replies addObjectsFromArray:list];
         [self_ rebuildRows];
         [self_.table reloadData];
         [self_ updateEmptyState];
-    }];
+    });
 }
 
 - (NSString *)displayTextForReply:(NSDictionary *)reply {
@@ -7130,24 +7206,42 @@ static NSString *LGForumTagsText(NSDictionary *post) {
     }];
 }
 
-- (void)loadReplies:(NSInteger)pid {
+- (void)loadRepliesPage:(NSInteger)target more:(BOOL)more {
+    if (self.repliesLoading) { return; }
+    self.repliesLoading = YES;
+    NSInteger pid = [self.post[@"id"] integerValue];
     __weak typeof(self) weakSelf = self;
-    [LGAPI get:[NSString stringWithFormat:@"/forum_replies?id=%ld&page=1&size=50", (long)pid] completion:^(NSDictionary *json, NSError *error) {
+    NSString *path = [NSString stringWithFormat:@"/forum_replies?id=%ld&page=%ld&size=9", (long)pid, (long)target];
+    LGForumGet(path, 1, ^(NSDictionary *json, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) self_ = weakSelf;
             if (!self_) { return; }
-            if (error || [json[@"ok"] isEqual:@NO]) { return; }
+            self_.repliesLoading = NO;
+            if (error || json == nil) {
+                LGShowNetFailDialog(self_, ^{ [self_ loadRepliesPage:target more:more]; },
+                                    ^{ [self_ dismissViewControllerAnimated:YES completion:nil]; });
+                return;
+            }
             NSArray *list = [json[@"replies"] isKindOfClass:[NSArray class]] ? json[@"replies"] : nil;
             if (!list) { return; }
-            if (list.count >= self_.replies.count) {
-                [self_.replies removeAllObjects];
-                [self_.replies addObjectsFromArray:list];
-                [self_ rebuildRows];
-                [self_.table reloadData];
-                [self_ updateEmptyState];
-            }
+            if (!more) { [self_.replies removeAllObjects]; }
+            [self_.replies addObjectsFromArray:list];
+            self_.repliesPage = target;
+            self_.repliesHasMore = [json[@"hasMore"] boolValue];
+            [self_ rebuildRows];
+            [self_.table reloadData];
+            [self_ updateEmptyState];
         });
-    }];
+    });
+}
+
+- (void)loadMoreRepliesIfNeeded {
+    if (!self.repliesHasMore || self.repliesLoading) { return; }
+    [self loadRepliesPage:self.repliesPage + 1 more:YES];
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row >= (NSInteger)self.rows.count - 2) { [self loadMoreRepliesIfNeeded]; }
 }
 
 - (BOOL)isMyPost {
