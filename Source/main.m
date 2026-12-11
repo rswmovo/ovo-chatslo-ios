@@ -6643,6 +6643,8 @@ static NSString *LGForumTagsText(NSDictionary *post) {
 @property (nonatomic, strong) UILabel *tagLabel;
 @property (nonatomic, strong) UIImageView *image1;
 @property (nonatomic, strong) UIImageView *image2;
+@property (nonatomic, strong) UIView *videoBox;
+@property (nonatomic, strong) UILabel *videoLabel;
 @property (nonatomic, strong) UIButton *likeButton;
 @property (nonatomic, strong) UIButton *replyButton;
 @property (nonatomic, strong) UIButton *favButton;
@@ -6708,6 +6710,7 @@ static BOOL LGForumFavToggle(NSDictionary *post) {
         CGFloat ih = images.count > 1 ? iw * 0.72 : iw * 0.6;
         y += ih + 8;
     }
+    if (LGForumVideoURL(post).length) { y += inner * 0.30 + 8; }
     y += 38;                                        /* 点赞 / 评论 */
     return y + 12;
 }
@@ -6767,6 +6770,17 @@ static BOOL LGForumFavToggle(NSDictionary *post) {
         iv.hidden = YES;
         [self.card addSubview:iv];
     }
+
+    self.videoBox = [[UIView alloc] initWithFrame:CGRectZero];
+    self.videoBox.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1];
+    self.videoBox.layer.cornerRadius = 12;
+    self.videoBox.layer.cornerCurve = kCACornerCurveContinuous;
+    self.videoBox.clipsToBounds = YES;
+    self.videoBox.hidden = YES;
+    [self.card addSubview:self.videoBox];
+    self.videoLabel = LBL(CGRectZero, @"▶  视频", 13, UIFontWeightSemibold, [UIColor whiteColor]);
+    self.videoLabel.textAlignment = NSTextAlignmentCenter;
+    [self.videoBox addSubview:self.videoLabel];
 
     self.likeButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.likeButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
@@ -6848,6 +6862,28 @@ static BOOL LGForumFavToggle(NSDictionary *post) {
             i++;
         }
         y += ih + 8;
+    }
+
+    NSString *vurl = LGForumVideoURL(post);
+    self.videoBox.hidden = vurl.length == 0;
+    if (vurl.length) {
+        CGFloat vh = inner * 0.30;
+        self.videoBox.frame = CGRectMake(14, y + 6, inner, vh);
+        self.videoLabel.frame = self.videoBox.bounds;
+        id vraw = post[@"video"];
+        NSString *poster = ([vraw isKindOfClass:[NSDictionary class]]) ? AbsoluteURL(STR(((NSDictionary *)vraw)[@"poster"])) : @"";
+        if (poster.length) {
+            UIView *box = self.videoBox;
+            [LGMedia imageFor:poster completion:^(UIImage *img) {
+                if (!img) { return; }
+                UIImageView *bg = [[UIImageView alloc] initWithFrame:box.bounds];
+                bg.contentMode = UIViewContentModeScaleAspectFill;
+                bg.clipsToBounds = YES;
+                bg.image = img;
+                [box insertSubview:bg atIndex:0];
+            }];
+        }
+        y += vh + 8;
     }
 
     BOOL liked = [post[@"liked"] boolValue];
@@ -25531,7 +25567,9 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
     if (!self.videoURL) { return; }
-    _player = [AVPlayer playerWithURL:self.videoURL];
+    NSURL *playURL = [NSURL URLWithString:LGShareURL(self.videoURL.absoluteString)];
+    if (!playURL) { playURL = self.videoURL; }
+    _player = [AVPlayer playerWithURL:playURL];
     _layer = [AVPlayerLayer playerLayerWithPlayer:_player];
     _layer.frame = self.view.bounds;
     _layer.videoGravity = AVLayerVideoGravityResizeAspect;
@@ -25561,86 +25599,131 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 #pragma mark - 2027 跨年
 
 @implementation LGNewYearViewController {
-    UILabel *_dayLabel, *_hourLabel, *_minLabel, *_secLabel, *_watchLabel;
+    UILabel *_dayLabel, *_hourLabel, *_minLabel, *_secLabel, *_watchLabel, *_titleLabel, *_hintLabel;
+    UIView *_dayBox, *_hourBox, *_minBox, *_secBox;
+    NSArray *_capLabels;
+    UIButton *_back, *_sendBtn;
     NSTimer *_tick, *_poll;
     NSInteger _latestId;
     NSTimeInterval _targetTs;
-    NSMutableArray *_lanes;
+    NSMutableSet *_shown;
     BOOL _sending;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    CGFloat w = self.view.bounds.size.width;
-    CGFloat h = self.view.bounds.size.height;
+    self.view.backgroundColor = [UIColor blackColor];
+    _shown = [NSMutableSet set];
 
-    CAGradientLayer *bg = [CAGradientLayer layer];
-    bg.frame = self.view.bounds;
-    bg.colors = @[(id)[UIColor colorWithRed:0.05 green:0.04 blue:0.12 alpha:1].CGColor,
-                  (id)[UIColor colorWithRed:0.20 green:0.08 blue:0.30 alpha:1].CGColor,
-                  (id)[UIColor colorWithRed:0.03 green:0.03 blue:0.08 alpha:1].CGColor];
-    bg.locations = @[@0, @0.55, @1];
-    [self.view.layer addSublayer:bg];
-    _lanes = [NSMutableArray array];
+    _back = BTN(CGRectZero, @"", self, @selector(closeSelf));
+    [_back setImage:LGIconImage(@"chevron.left", 18) forState:UIControlStateNormal];
+    _back.tintColor = [UIColor whiteColor];
+    [self.view addSubview:_back];
 
-    UIButton *back = BTN(CGRectMake(16, 50, 40, 40), @"", self, @selector(closeSelf));
-    [back setImage:LGIconImage(@"chevron.left", 18) forState:UIControlStateNormal];
-    back.tintColor = [UIColor whiteColor];
-    [self.view addSubview:back];
+    _titleLabel = LBL(CGRectZero, @"2027 跨年", 17, UIFontWeightBold, [UIColor whiteColor]);
+    _titleLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:_titleLabel];
 
-    UILabel *title = LBL(CGRectMake(0, 58, w, 26), @"2027 跨年", 18, UIFontWeightBold, [UIColor whiteColor]);
-    title.textAlignment = NSTextAlignmentCenter;
-    [self.view addSubview:title];
+    _sendBtn = BTN(CGRectZero, @"发送弹幕", self, @selector(composeTapped));
+    [_sendBtn setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+    _sendBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    _sendBtn.backgroundColor = [UIColor whiteColor];
+    _sendBtn.layer.cornerRadius = 16;
+    [self.view addSubview:_sendBtn];
 
-    UIButton *edit = BTN(CGRectMake(w - 58, 52, 42, 42), @"", self, @selector(composeTapped));
-    [edit setImage:LGIconImage(@"square.and.pencil", 18) forState:UIControlStateNormal];
-    edit.tintColor = [UIColor whiteColor];
-    edit.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
-    edit.layer.cornerRadius = 21;
-    [self.view addSubview:edit];
+    _hintLabel = LBL(CGRectZero, @"距离 2027 还有", 12, UIFontWeightRegular,
+                     [[UIColor whiteColor] colorWithAlphaComponent:0.55]);
+    _hintLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:_hintLabel];
 
-    UILabel *hint = LBL(CGRectMake(20, h * 0.30, w - 40, 20), @"距离 2027 还有", 13, UIFontWeightRegular,
-                        [[UIColor whiteColor] colorWithAlphaComponent:0.7]);
-    hint.textAlignment = NSTextAlignmentCenter;
-    [self.view addSubview:hint];
-
-    _dayLabel = [self digitLabel:CGRectMake(w / 2 - 158, h * 0.35, 70, 54)];
-    _hourLabel = [self digitLabel:CGRectMake(w / 2 - 78, h * 0.35, 70, 54)];
-    _minLabel = [self digitLabel:CGRectMake(w / 2 + 2, h * 0.35, 70, 54)];
-    _secLabel = [self digitLabel:CGRectMake(w / 2 + 82, h * 0.35, 70, 54)];
-    NSArray *caps = @[@"天", @"时", @"分", @"秒"];
-    for (NSInteger i = 0; i < 4; i++) {
-        UILabel *cap = LBL(CGRectMake(w / 2 - 158 + i * 80, h * 0.35 + 58, 70, 18), caps[i], 11,
-                           UIFontWeightRegular, [[UIColor whiteColor] colorWithAlphaComponent:0.6]);
-        cap.textAlignment = NSTextAlignmentCenter;
-        [self.view addSubview:cap];
+    _dayBox = [[UIView alloc] initWithFrame:CGRectZero];
+    _hourBox = [[UIView alloc] initWithFrame:CGRectZero];
+    _minBox = [[UIView alloc] initWithFrame:CGRectZero];
+    _secBox = [[UIView alloc] initWithFrame:CGRectZero];
+    for (UIView *box in @[_dayBox, _hourBox, _minBox, _secBox]) {
+        box.backgroundColor = [UIColor whiteColor];
+        box.layer.cornerRadius = 14;
+        box.layer.cornerCurve = kCACornerCurveContinuous;
+        [self.view addSubview:box];
     }
+    _dayLabel = [self digitLabel];
+    _hourLabel = [self digitLabel];
+    _minLabel = [self digitLabel];
+    _secLabel = [self digitLabel];
+    [_dayBox addSubview:_dayLabel];
+    [_hourBox addSubview:_hourLabel];
+    [_minBox addSubview:_minLabel];
+    [_secBox addSubview:_secLabel];
 
-    _watchLabel = LBL(CGRectMake(20, h - 58, 220, 22), @"0 人正在观看", 12, UIFontWeightMedium,
-                      [[UIColor whiteColor] colorWithAlphaComponent:0.85]);
+    NSMutableArray *caps = [NSMutableArray array];
+    for (NSString *cap in @[@"天", @"时", @"分", @"秒"]) {
+        UILabel *l = LBL(CGRectZero, cap, 11, UIFontWeightRegular, [[UIColor whiteColor] colorWithAlphaComponent:0.5]);
+        l.textAlignment = NSTextAlignmentCenter;
+        [self.view addSubview:l];
+        [caps addObject:l];
+    }
+    _capLabels = caps;
+
+    _watchLabel = LBL(CGRectZero, @"0 人正在观看", 12, UIFontWeightMedium, [UIColor whiteColor]);
     [self.view addSubview:_watchLabel];
-
-    UILabel *tip = LBL(CGRectMake(w - 220, h - 58, 200, 22), @"点右上角发弹幕", 11, UIFontWeightRegular,
-                       [[UIColor whiteColor] colorWithAlphaComponent:0.45]);
-    tip.textAlignment = NSTextAlignmentRight;
-    [self.view addSubview:tip];
 
     [self loadInfo];
     _tick = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { [self tick]; }];
     _poll = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer *t) { [self pollMessages]; }];
 }
 
-- (UILabel *)digitLabel:(CGRect)frame {
-    UILabel *l = LBL(frame, @"--", 40, UIFontWeightBold, [UIColor whiteColor]);
+- (UILabel *)digitLabel {
+    UILabel *l = LBL(CGRectZero, @"--", 38, UIFontWeightHeavy, [UIColor blackColor]);
     l.textAlignment = NSTextAlignmentCenter;
-    l.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10];
-    l.layer.cornerRadius = 16;
-    l.clipsToBounds = YES;
-    [self.view addSubview:l];
     return l;
 }
 
-- (void)closeSelf { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    gForceLandscape = YES;
+    LGSetDeviceOrientation(UIInterfaceOrientationLandscapeRight);
+    if ([self respondsToSelector:NSSelectorFromString(@"setNeedsUpdateOfSupportedInterfaceOrientations")]) {
+        [self performSelectorOnMainThread:NSSelectorFromString(@"setNeedsUpdateOfSupportedInterfaceOrientations") withObject:nil waitUntilDone:NO];
+    }
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+    if (w < h) { return; }
+
+    _back.frame = CGRectMake(16, 16, 38, 38);
+    _titleLabel.frame = CGRectMake(0, 22, w, 24);
+    _sendBtn.frame = CGRectMake(w - 108, 16, 92, 32);
+
+    CGFloat boxW = MIN(104, (w - 140) / 4.0);
+    CGFloat boxH = 84;
+    CGFloat gap = 14;
+    CGFloat total = boxW * 4 + gap * 3;
+    CGFloat left = (w - total) / 2;
+    CGFloat top = h * 0.30;
+    NSArray *boxes = @[_dayBox, _hourBox, _minBox, _secBox];
+    NSArray *nums = @[_dayLabel, _hourLabel, _minLabel, _secLabel];
+    for (NSInteger i = 0; i < 4; i++) {
+        UIView *box = boxes[i];
+        box.frame = CGRectMake(left + i * (boxW + gap), top, boxW, boxH);
+        ((UILabel *)nums[i]).frame = box.bounds;
+        UILabel *cap = _capLabels[i];
+        cap.frame = CGRectMake(left + i * (boxW + gap), top + boxH + 6, boxW, 16);
+    }
+    _hintLabel.frame = CGRectMake(0, top - 28, w, 20);
+    _watchLabel.frame = CGRectMake(24, h - 36, 220, 20);
+}
+
+- (void)closeSelf {
+    [_tick invalidate];
+    [_poll invalidate];
+    [self dismissViewControllerAnimated:YES completion:^{
+        gForceLandscape = NO;
+        LGSetDeviceOrientation(UIInterfaceOrientationPortrait);
+    }];
+}
 
 - (void)loadInfo {
     __weak typeof(self) weakSelf = self;
@@ -25654,8 +25737,11 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
             NSInteger watchers = [json[@"watchers"] integerValue];
             self_->_watchLabel.text = [NSString stringWithFormat:@"%ld 人正在观看", (long)watchers];
             NSArray *msgs = [json[@"messages"] isKindOfClass:[NSArray class]] ? json[@"messages"] : @[];
-            for (NSDictionary *m in msgs) { [self_ flyMessage:m]; }
-            self_->_latestId = [[json[@"latestId"] description] integerValue];
+            for (NSDictionary *m in msgs) {
+                NSInteger mid = [[m[@"id"] description] integerValue];
+                if (mid > self_->_latestId) { self_->_latestId = mid; }
+                [self_ flyMessage:m];
+            }
             [self_ tick];
         });
     }];
@@ -25693,11 +25779,15 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 - (void)flyMessage:(NSDictionary *)m {
     NSString *text = STR(m[@"text"]);
     if (!text.length) { return; }
+    NSString *key = STR(m[@"id"]);
+    if (key.length && [_shown containsObject:key]) { return; }
+    if (key.length) { [_shown addObject:key]; }
+
     CGFloat w = self.view.bounds.size.width;
     CGFloat h = self.view.bounds.size.height;
     UILabel *label = LBL(CGRectZero, text, 15, UIFontWeightSemibold, [UIColor whiteColor]);
     label.textAlignment = NSTextAlignmentCenter;
-    label.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.35];
+    label.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10];
     label.layer.cornerRadius = 13;
     label.clipsToBounds = YES;
     unsigned int hex = 0;
@@ -25711,7 +25801,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     }
     CGSize size = [text sizeWithAttributes:@{NSFontAttributeName: label.font}];
     label.frame = CGRectMake(w, 0, size.width + 26, 28);
-    CGFloat laneY = h * 0.46 + (CGFloat)(arc4random_uniform(6)) * 34;
+    CGFloat laneY = h * 0.64 + (CGFloat)(arc4random_uniform(4)) * 32;
     label.center = CGPointMake(w + label.bounds.size.width / 2, laneY);
     [self.view addSubview:label];
     [UIView animateWithDuration:9.0 delay:0 options:UIViewAnimationOptionCurveLinear animations:^{
@@ -25745,8 +25835,11 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
                     return;
                 }
                 NSDictionary *msg = [json[@"message"] isKindOfClass:[NSDictionary class]] ? json[@"message"] : nil;
-                if (msg) { [self2 flyMessage:msg]; }
-                [self2 pollMessages];
+                if (msg) {
+                    NSInteger mid = [[msg[@"id"] description] integerValue];
+                    if (mid > self2->_latestId) { self2->_latestId = mid; }
+                    [self2 flyMessage:msg];
+                }
             });
         }];
     }]];
@@ -25759,7 +25852,12 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [_poll invalidate];
 }
 
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationLandscapeRight; }
+- (BOOL)prefersStatusBarHidden { return YES; }
+
 @end
+
 
 int main(int argc, char *argv[]) {
     @autoreleasepool {
