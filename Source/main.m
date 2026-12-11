@@ -401,6 +401,20 @@ static UITextField *FIELD(CGRect frame, NSString *placeholder, BOOL secure) {
     return field;
 }
 
+
+/* 服务端有时把 quote 存成 JSON 字符串，两种都要认，否则引用显示空白 */
+static NSDictionary *LGQuoteDict(id raw) {
+    if ([raw isKindOfClass:[NSDictionary class]]) { return (NSDictionary *)raw; }
+    if ([raw isKindOfClass:[NSString class]]) {
+        NSString *text = [(NSString *)raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (!text.length) { return nil; }
+        NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+        id obj = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if ([obj isKindOfClass:[NSDictionary class]]) { return obj; }
+    }
+    return nil;
+}
+
 static NSString *STR(id obj) {
     if (!obj || [obj isKindOfClass:[NSNull class]]) { return @""; }
     return [NSString stringWithFormat:@"%@", obj];
@@ -8852,6 +8866,12 @@ static dispatch_queue_t LGSaveQueue(void) {
             merged[@"pending"] = @NO;
             merged[@"failed"] = @NO;
             merged[@"uploading"] = @NO;
+            /* 服务器回显如果丢了引用正文，用本地那份补上 */
+            NSDictionary *serverQuote = LGQuoteDict(merged[@"quote"]);
+            NSDictionary *localQuote = LGQuoteDict(exists[@"quote"]);
+            if (localQuote && (!serverQuote || !STR(serverQuote[@"text"]).length)) {
+                merged[@"quote"] = localQuote;
+            }
             list[i] = merged;
             conv[@"lastTs"] = @([message[@"ts"] doubleValue] ?: [[NSDate date] timeIntervalSince1970]);
             conv[@"lastText"] = LGPreviewText(merged);
@@ -11411,8 +11431,8 @@ static NSString *LGMsgHiddenKey(NSString *convKey) {
         }
         NSMutableDictionary *w = [m mutableCopy];
         w[@"content"] = STR(box[@"t"]);
-        id qv = w[@"quote"];
-        if ([qv isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *qv = LGQuoteDict(w[@"quote"]);
+        if (qv) {
             NSMutableDictionary *q2 = [qv mutableCopy];
             if (STR(box[@"qt"]).length) { q2[@"text"] = STR(box[@"qt"]); }
             if (!STR(q2[@"name"]).length && STR(box[@"qn"]).length) { q2[@"name"] = STR(box[@"qn"]); }
@@ -13053,7 +13073,8 @@ static void LGWarmupSocial(void) {
 
     NSMutableDictionary *local = [body mutableCopy];
     local[@"content"] = content ?: @"";
-    if ([displayExtra[@"quote"] isKindOfClass:[NSDictionary class]]) { local[@"quote"] = displayExtra[@"quote"]; }
+    NSDictionary *displayQuote = LGQuoteDict(displayExtra[@"quote"]);
+    if (displayQuote) { local[@"quote"] = displayQuote; }
     local[@"id"] = [NSString stringWithFormat:@"local-%@", [[NSUUID UUID] UUIDString]];
     local[@"from"] = @([LGMeId() integerValue]);
     local[@"to"] = conv[@"peer"] ?: @0;
@@ -13174,8 +13195,8 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     if ([message[@"recalled"] boolValue]) { return 34; }
     NSArray *reactions = [message[@"reactions"] isKindOfClass:[NSArray class]] ? message[@"reactions"] : @[];
     CGFloat extra = reactions.count ? 22 : 0;
-    id quoteValue = message[@"quote"];
-    CGFloat quoteH = [quoteValue isKindOfClass:[NSDictionary class]] ? 32 : 0;
+    NSDictionary *quoteObj0 = LGQuoteDict(message[@"quote"]);
+    CGFloat quoteH = quoteObj0 ? 32 : 0;
     if ([type isEqualToString:@"more"]) { return 46; }
     if ([type isEqualToString:@"dice"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"sticker"]) { return 126 + extra + quoteH; }
@@ -13374,8 +13395,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     /* 自己发消息且带头像时，右侧要多留一个头像+间距，否则头像压在气泡上 */
     CGFloat rightPad = mine ? 56 : 16;
     CGFloat x = mine ? (width - rightPad - bubbleWidth) : 56;
-    id quoteValue = message[@"quote"];
-    NSDictionary *quote = [quoteValue isKindOfClass:[NSDictionary class]] ? quoteValue : nil;
+    NSDictionary *quote = LGQuoteDict(message[@"quote"]);
     CGFloat quoteH = quote ? 32 : 0;
     CGFloat bubbleH = bubbleHeight + quoteH;
     CGFloat bubbleY = top;
