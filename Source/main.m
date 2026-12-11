@@ -5869,7 +5869,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
     self.idLabel.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:self.idLabel];
 
-    self.coinBar = [[LGCoinBar alloc] initWithFrame:CGRectMake(0, 286, mw, 30)];
+    self.coinBar = [[LGCoinBar alloc] initWithFrame:CGRectMake((mw - 196) / 2, 286, 196, 30)];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(coinsChanged:)
                                                  name:LGCoinsChangedNote object:nil];
     [self.view addSubview:self.coinBar];
@@ -8449,7 +8449,7 @@ static NSString *LGPreviewText(NSDictionary *m) {
     if ([type isEqualToString:@"audio"]) {
         NSDictionary *audio = [m[@"audio"] isKindOfClass:[NSDictionary class]] ? m[@"audio"] : nil;
         double duration = [audio[@"duration"] doubleValue];
-        return duration > 0 ? [NSString stringWithFormat:@"🎤 %d″", (int)round(duration)] : @"🎤 语音";
+        return duration > 0 ? [NSString stringWithFormat:@"[语音] %d″", (int)round(duration)] : @"[语音]";
     }
     if ([type isEqualToString:@"sticker"]) { return @"[表情]"; }
     if ([type isEqualToString:@"card"]) {
@@ -10236,6 +10236,7 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 @property (nonatomic, strong) UILabel *reactionLabel;
 @property (nonatomic, strong) UIView *quoteView;
 @property (nonatomic, strong) UILabel *quoteLabel;
+@property (nonatomic, assign) BOOL audioPlaying;
 @property (nonatomic, copy) NSString *quoteMessageId;
 @property (nonatomic, strong) UIView *replyBar;
 @property (nonatomic, strong) UIButton *replyField;
@@ -10324,6 +10325,35 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [self bringSubviewToFront:hint];
 }
 
+- (void)setAudioPlaying:(BOOL)playing {
+    _audioPlaying = playing;
+    if (!self.audioBars.subviews.count) { return; }
+    NSArray *bars = self.audioBars.subviews;
+    if (!playing) {
+        for (UIView *bar in bars) {
+            [bar.layer removeAllAnimations];
+            bar.transform = CGAffineTransformIdentity;
+        }
+        return;
+    }
+    /* 播放时每根竖条各自上下跳，看得出来在播 */
+    for (NSInteger i = 0; i < (NSInteger)bars.count; i++) {
+        UIView *bar = bars[i];
+        [bar.layer removeAllAnimations];
+        bar.transform = CGAffineTransformIdentity;
+        bar.layer.anchorPoint = CGPointMake(0.5, 0.5);
+        CABasicAnimation *anim = [CABasicAnimation animationWithKeyPath:@"transform.scale.y"];
+        anim.fromValue = @(0.45);
+        anim.toValue = @(1.5);
+        anim.duration = 0.34 + 0.06 * (i % 3);
+        anim.autoreverses = YES;
+        anim.repeatCount = HUGE_VALF;
+        anim.beginTime = CACurrentMediaTime() + 0.07 * i;
+        anim.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [bar.layer addAnimation:anim forKey:@"lg.audio.playing"];
+    }
+}
+
 - (void)configureAudio:(BOOL)isAudio message:(NSDictionary *)message mine:(BOOL)mine {
     self.audioGradient.hidden = !isAudio;
     self.audioBars.hidden = !isAudio;
@@ -10359,6 +10389,7 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
         bar.layer.cornerRadius = 1.2;
         [self.audioBars addSubview:bar];
     }
+    if (_audioPlaying) { self.audioPlaying = YES; }
 }
 
 - (void)showUploadRing:(double)progress {
@@ -11426,6 +11457,19 @@ static void LGWarmupSocial(void) {
         return;
     }
     if (![type isEqualToString:@"audio"]) { return; }
+    /* 先把别的条停掉，再把这条标成播放中 */
+    for (UITableViewCell *any in self.table.visibleCells) {
+        if ([any isKindOfClass:[ChatCell class]]) { ((ChatCell *)any).audioPlaying = NO; }
+    }
+    ChatCell *tapped = (ChatCell *)[self.table cellForRowAtIndexPath:path];
+    tapped.audioPlaying = YES;
+    double seconds = [[message[@"audio"] valueForKey:@"duration"] doubleValue];
+    if (seconds <= 0) { seconds = [message[@"vdur"] doubleValue]; }
+    if (seconds <= 0) { seconds = 1; }
+    __weak ChatCell *weakTapped = tapped;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((seconds + 0.2) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        weakTapped.audioPlaying = NO;
+    });
     NSDictionary *audio = [message[@"audio"] isKindOfClass:[NSDictionary class]] ? message[@"audio"] : nil;
     NSString *localPath = STR(audio[@"local_path"] ?: message[@"local_path"]);
     if (localPath.length && [[NSFileManager defaultManager] fileExistsAtPath:localPath]) {
@@ -12562,7 +12606,12 @@ static void LGWarmupSocial(void) {
     self.voiceBar.hidden = !v;
     self.voiceToggleButton.backgroundColor = v ? M3PrimaryContainer() : [UIColor clearColor];
     self.voiceToggleButton.tintColor = M3Primary();
-    [UIView animateWithDuration:0.2 animations:^{ [self layoutChrome]; }];
+    [UIView animateWithDuration:0.2 animations:^{ [self layoutChrome]; } completion:^(BOOL finished) {
+        /* 切回来时再强制排一次，避免残留上一套输入栏 */
+        [self.view setNeedsLayout];
+        [self.view layoutIfNeeded];
+        [self.input setNeedsDisplay];
+    }];
 }
 
 - (void)voiceCloseTapped {
@@ -13109,6 +13158,16 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         UILabel *ql = (UILabel *)[cell.quoteView viewWithTag:8801];
         NSString *qname = STR(quote[@"name"]);
         NSString *qtext = STR(quote[@"text"]);
+        /* 群聊里引用只带了 id，正文被剥掉了，回查原消息补上 */
+        if (!qtext.length) {
+            NSString *qid = STR(quote[@"id"]);
+            for (NSDictionary *src in self.messages) {
+                if (!qid.length || ![STR(src[@"id"]) isEqualToString:qid]) { continue; }
+                qtext = LGPreviewText(src);
+                if (!qname.length) { qname = STR(src[@"from_name"]); }
+                break;
+            }
+        }
         if (!qtext.length) { qtext = @"[消息]"; }
         ql.text = qname.length ? [NSString stringWithFormat:@"%@：%@", qname, qtext] : qtext;
         ql.frame = CGRectMake(9, 1, bubbleWidth - 30, 24);
@@ -14210,7 +14269,8 @@ static void LGToast(NSString *text) {
             label.text = [NSString stringWithFormat:@"积分 %ld", (long)[json[@"coins"] integerValue]];
         }];
     } else {
-        points.text = @"积分 —";
+        /* 别人积分服务端不公开，这行干脆不显示 */
+        points.hidden = YES;
     }
 }
 
@@ -17561,14 +17621,14 @@ static NSString *LGChatMediaDir(void) {
     UIButton *clearCache = FILLED(CGRectMake(20, 476, w - 40, 48), @"清理缓存", self, @selector(clearCacheTapped));
     clearCache.layer.cornerRadius = 24;
     [self.view addSubview:clearCache];
-    UIButton *clearChat = BTN(CGRectMake(20, 534, w - 40, 48), @"清理全部聊天记录", self, @selector(clearChatTapped));
+    UIButton *clearChat = BTN(CGRectMake(20, 534, w - 40, 48), @"清理本地聊天记录", self, @selector(clearChatTapped));
     clearChat.backgroundColor = [UIColor colorWithRed:0.96 green:0.26 blue:0.30 alpha:1.0];
     clearChat.layer.cornerRadius = 24;
     [clearChat setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     [self.view addSubview:clearChat];
 
     UILabel *foot = LBL(CGRectMake(24, 596, w - 48, 70),
-                        @"清理缓存只删图片、视频、表情的临时文件，文字聊天不会丢。\n清理聊天记录会删掉本机全部会话与媒体，服务器上的消息不受影响。",
+                        @"清理缓存只删图片、视频、表情的临时文件，文字聊天不会丢。\n清理本地消息只清本机副本，好友和群都保留，服务器记录不受影响。",
                         11.5, UIFontWeightRegular, M3Variant());
     foot.numberOfLines = 0;
     foot.textAlignment = NSTextAlignmentCenter;
@@ -17671,19 +17731,25 @@ static NSString *LGChatMediaDir(void) {
 }
 
 - (void)clearChatTapped {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"清理全部聊天记录"
-                                                                  message:@"将删除本机的所有会话、文字、图片、视频与语音。服务器上的消息不会被删除，重新登录后仍可拉取。此操作不可撤销。"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"清理本地聊天记录"
+                                                                  message:@"只清本机的消息、图片、视频与语音，好友和群不会消失；服务器上的记录不受影响，进会话会自动拉回来。"
                                                            preferredStyle:UIAlertControllerStyleAlert];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"全部删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    [sheet addAction:[UIAlertAction actionWithTitle:@"清理本地消息" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         LGChatStore *store = [LGChatStore shared];
-        [store.conversations removeAllObjects];
-        store.requests = @[];
+        /* 只清本地消息副本，会话和好友/群都留着；进会话会从服务器重新拉历史 */
+        for (NSString *key in store.conversations.allKeys) {
+            NSMutableDictionary *conv = store.conversations[key];
+            [conv[@"messages"] removeAllObjects];
+            conv[@"lastText"] = @"";
+            conv[@"lastTs"] = @0;
+            conv[@"unread"] = @0;
+        }
         [store save];
         [[NSFileManager defaultManager] removeItemAtPath:LGChatMediaDir() error:nil];
         [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
-        LGToast(@"聊天记录已清理");
         [self refreshSizes];
+        LGToast(@"本地消息已清理，进会话会从服务器拉回来");
     }]];
     [self presentViewController:sheet animated:YES completion:nil];
 }
@@ -17756,14 +17822,23 @@ static NSString *LGChatMediaDir(void) {
     hero.layer.cornerCurve = kCACornerCurveContinuous;
     [scroll addSubview:hero];
 
-    UIView *mark = [[UIView alloc] initWithFrame:CGRectMake((w - 32 - 72) / 2, 24, 72, 72)];
-    mark.backgroundColor = M3PrimaryContainer();
-    mark.layer.cornerRadius = 24;
+    /* 用真实应用图标，不要拿字母代替 */
+    UIImageView *mark = [[UIImageView alloc] initWithFrame:CGRectMake((w - 32 - 72) / 2, 24, 72, 72)];
+    mark.layer.cornerRadius = 20;
     mark.layer.cornerCurve = kCACornerCurveContinuous;
+    mark.clipsToBounds = YES;
+    mark.contentMode = UIViewContentModeScaleAspectFill;
+    UIImage *appIcon = [UIImage imageNamed:@"Icon-60@3x"];
+    if (!appIcon) { appIcon = [UIImage imageNamed:@"Icon-60@2x"]; }
+    if (!appIcon) {
+        NSString *p3 = [[NSBundle mainBundle] pathForResource:@"Icon-60@3x" ofType:@"png"];
+        NSString *p2 = [[NSBundle mainBundle] pathForResource:@"Icon-60@2x" ofType:@"png"];
+        if (p3.length) { appIcon = [UIImage imageWithContentsOfFile:p3]; }
+        else if (p2.length) { appIcon = [UIImage imageWithContentsOfFile:p2]; }
+    }
+    mark.image = appIcon;
+    mark.backgroundColor = M3PrimaryContainer();
     [hero addSubview:mark];
-    UILabel *markLetter = LBL(mark.bounds, @"o", 36, UIFontWeightBold, M3Primary());
-    markLetter.textAlignment = NSTextAlignmentCenter;
-    [mark addSubview:markLetter];
 
     UILabel *name = LBL(CGRectMake(16, 108, w - 64, 28), @"ovo-chatslo", 21, UIFontWeightBold, M3OnSurface());
     name.textAlignment = NSTextAlignmentCenter;
