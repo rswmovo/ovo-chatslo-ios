@@ -6612,6 +6612,15 @@ static NSString *LGForumTimeText(id raw) {
     return [fmt stringFromDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)ts]];
 }
 
+
+/* 论坛帖子的视频地址：兼容字符串和对象 */
+static NSString *LGForumVideoURL(NSDictionary *post) {
+    id raw = post[@"video"];
+    if ([raw isKindOfClass:[NSDictionary class]]) { raw = ((NSDictionary *)raw)[@"url"]; }
+    NSString *url = AbsoluteURL(STR(raw));
+    return url.length ? url : @"";
+}
+
 static NSString *LGForumTagsText(NSDictionary *post) {
     NSArray *tags = [post[@"tags"] isKindOfClass:[NSArray class]] ? post[@"tags"] : @[];
     if (!tags.count) { return @""; }
@@ -6978,6 +6987,10 @@ static BOOL LGForumFavToggle(NSDictionary *post) {
 - (instancetype)initWithPost:(NSDictionary *)post;
 @end
 
+@interface LGSimpleVideoViewController : UIViewController
+@property (nonatomic, strong) NSURL *videoURL;
+@end
+
 @interface ForumComposeViewController : UIViewController <UITextViewDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
 @property (nonatomic, strong) UITextView *textView;
 @property (nonatomic, strong) UILabel *placeholder;
@@ -6986,6 +6999,8 @@ static BOOL LGForumFavToggle(NSDictionary *post) {
 @property (nonatomic, strong) NSMutableArray *imageURLs;
 @property (nonatomic, strong) NSMutableArray *imageViews;
 @property (nonatomic, strong) UIButton *addImageButton;
+@property (nonatomic, strong) UIButton *addVideoButton;
+@property (nonatomic, strong) NSString *videoURLString;
 @property (nonatomic, strong) UIButton *publishButton;
 @property (nonatomic, strong) UIScrollView *scroll;
 @property (nonatomic, assign) BOOL uploading;
@@ -7698,6 +7713,7 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         CGFloat ih = images.count > 1 ? iw * 0.72 : iw * 0.6;
         y += ih + 8;
     }
+    if (LGForumVideoURL(self.post).length) { y += inner * 0.56 + 10; }
     return y + 46;
 }
 
@@ -7894,6 +7910,32 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         y += ih + 8;
     }
 
+    NSString *videoURL = LGForumVideoURL(self.post);
+    if (videoURL.length) {
+        CGFloat vh = inner * 0.56;
+        UIView *vbox = [[UIView alloc] initWithFrame:CGRectMake(14, y + 6, inner, vh)];
+        vbox.backgroundColor = [UIColor colorWithWhite:0.1 alpha:1];
+        vbox.layer.cornerRadius = 14;
+        vbox.layer.cornerCurve = kCACornerCurveContinuous;
+        vbox.clipsToBounds = YES;
+        vbox.userInteractionEnabled = YES;
+        UIImageView *cover = [[UIImageView alloc] initWithFrame:vbox.bounds];
+        cover.contentMode = UIViewContentModeScaleAspectFill;
+        cover.clipsToBounds = YES;
+        [vbox addSubview:cover];
+        id vraw = self.post[@"video"];
+        NSString *poster = ([vraw isKindOfClass:[NSDictionary class]]) ? AbsoluteURL(STR(((NSDictionary *)vraw)[@"poster"])) : @"";
+        if (poster.length) { [LGMedia imageFor:poster completion:^(UIImage *img) { if (img) { cover.image = img; } }]; }
+        UILabel *play = LBL(vbox.bounds, @"▶", 30, UIFontWeightBold, [UIColor whiteColor]);
+        play.textAlignment = NSTextAlignmentCenter;
+        [vbox addSubview:play];
+        UITapGestureRecognizer *vtap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(forumVideoTapped:)];
+        [vbox addGestureRecognizer:vtap];
+        vbox.tag = 7800;
+        [card addSubview:vbox];
+        y += vh + 10;
+    }
+
     BOOL liked = [self.post[@"liked"] boolValue];
     UIButton *like = [UIButton buttonWithType:UIButtonTypeSystem];
     like.frame = CGRectMake(8, y + 4, 96, 32);
@@ -7912,6 +7954,15 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     [replyCount setTitleColor:M3Variant() forState:UIControlStateNormal];
     replyCount.tintColor = M3Variant();
     [card addSubview:replyCount];
+}
+
+- (void)forumVideoTapped:(id)sender {
+    NSString *url = LGForumVideoURL(self.post);
+    if (!url.length) { return; }
+    LGSimpleVideoViewController *player = [[LGSimpleVideoViewController alloc] init];
+    player.videoURL = [NSURL URLWithString:url];
+    player.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:player animated:YES completion:nil];
 }
 
 - (void)replyLikeTapped:(UIButton *)sender {
@@ -8094,6 +8145,13 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     [self.addImageButton setTitleColor:M3Primary() forState:UIControlStateNormal];
     [scroll addSubview:self.addImageButton];
 
+    self.addVideoButton = BTN(CGRectMake(132, 270, 108, 76), @"+ 加视频", self, @selector(addVideoTapped));
+    self.addVideoButton.backgroundColor = M3High();
+    self.addVideoButton.layer.cornerRadius = 14;
+    self.addVideoButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [self.addVideoButton setTitleColor:M3Primary() forState:UIControlStateNormal];
+    [scroll addSubview:self.addVideoButton];
+
     self.publishButton = FILLED(CGRectMake(16, h - 80, w - 32, 52), @"发布帖子", self, @selector(publishTapped));
     [self.view addSubview:self.publishButton];
 
@@ -8151,6 +8209,18 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
 
 - (void)closeTapped { [self dismissViewControllerAnimated:YES completion:nil]; }
 
+- (void)addVideoTapped {
+    if (self.videoURLString.length) { LGToast(@"一个帖子只能带一个视频"); return; }
+    if (self.uploading) { LGToast(@"还在上传，稍等"); return; }
+    [self.view endEditing:YES];
+    UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+    picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+    picker.mediaTypes = @[@"public.movie"];
+    picker.videoQuality = UIImagePickerControllerQualityTypeMedium;
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
 - (void)addImageTapped {
     if (self.imageURLs.count >= 2) { LGToast(@"最多只能带 2 张图"); return; }
     if (self.uploading) { LGToast(@"图片还在上传"); return; }
@@ -8163,6 +8233,26 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
 }
 
 - (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *)info {
+    NSURL *movie = info[UIImagePickerControllerMediaURL];
+    if (movie) {
+        [picker dismissViewControllerAnimated:YES completion:nil];
+        NSData *data = [NSData dataWithContentsOfURL:movie];
+        if (!data.length) { LGToast(@"读不到这个视频"); return; }
+        self.uploading = YES;
+        [self.addVideoButton setTitle:@"上传中…" forState:UIControlStateNormal];
+        __weak typeof(self) weakSelf = self;
+        LGUploadFile(data, @"forum.mp4", @"video/mp4", ^(NSString *url) {
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            self_.uploading = NO;
+            [self_.addVideoButton setTitle:@"+ 加视频" forState:UIControlStateNormal];
+            if (!url.length) { LGToast(@"视频上传失败"); return; }
+            self_.videoURLString = url;
+            [self_.addVideoButton setTitle:@"视频已选" forState:UIControlStateNormal];
+            LGToast(@"视频已上传");
+        });
+        return;
+    }
     UIImage *image = info[UIImagePickerControllerOriginalImage];
     [picker dismissViewControllerAnimated:YES completion:nil];
     if (!image) { return; }
@@ -8247,7 +8337,8 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     self.publishButton.enabled = NO;
     [self.publishButton setTitle:@"发布中…" forState:UIControlStateNormal];
     __weak typeof(self) weakSelf = self;
-    NSDictionary *body = @{@"text": text, @"tags": tags, @"images": [self.imageURLs copy]};
+    NSMutableDictionary *body = [@{@"text": text, @"tags": tags, @"images": [self.imageURLs copy]} mutableCopy];
+    if (self.videoURLString.length) { body[@"video"] = self.videoURLString; }
     [LGAPI post:@"/forum_post" body:body completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
@@ -19232,6 +19323,9 @@ static NSString *LGChatMediaDir(void) {
 - (instancetype)initWithUser:(NSDictionary *)user;
 @end
 
+@interface LGNewYearViewController : UIViewController
+@end
+
 @interface LGContactsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) NSMutableArray *friends;
@@ -19299,7 +19393,7 @@ static NSString *LGChatMediaDir(void) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 3 : (NSInteger)self.friends.count;
+    return section == 0 ? 4 : (NSInteger)self.friends.count;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 34; }
@@ -19325,16 +19419,26 @@ static NSString *LGChatMediaDir(void) {
     if (indexPath.section == 0) {
         BOOL forumRow = indexPath.row == 0;
         BOOL reqRow = indexPath.row == 1;
-        NSString *rowIcon = forumRow ? @"text.bubble.fill" : (reqRow ? @"person.badge.plus" : @"bell.fill");
+        BOOL newYearRow = indexPath.row == 3;
+        NSString *rowIcon = forumRow ? @"text.bubble.fill"
+                          : (reqRow ? @"person.badge.plus" : (newYearRow ? @"sparkles" : @"bell.fill"));
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(14, 18, 20, 20)];
         icon.image = LGIconImage(rowIcon, 18);
         icon.tintColor = M3Primary();
         icon.contentMode = UIViewContentModeScaleAspectFit;
         [card addSubview:icon];
-        NSString *rowTitle = forumRow ? @"论坛" : (reqRow ? @"好友请求" : @"消息");
+        NSString *rowTitle = forumRow ? @"论坛" : (reqRow ? @"好友请求" : (newYearRow ? @"跨年倒计时" : @"消息"));
         UILabel *name = LBL(CGRectMake(44, 17, w - 160, 22), rowTitle, 15, UIFontWeightMedium, M3OnSurface());
         [card addSubview:name];
-        if (!forumRow && !reqRow && self.notifUnread > 0) {
+        if (newYearRow) {
+            UILabel *tag = LBL(CGRectMake(w - 118, 17, 58, 22), @"2027", 11, UIFontWeightBold, [UIColor whiteColor]);
+            tag.textAlignment = NSTextAlignmentCenter;
+            tag.backgroundColor = [UIColor colorWithRed:0.90 green:0.19 blue:0.24 alpha:1];
+            tag.layer.cornerRadius = 11;
+            tag.clipsToBounds = YES;
+            [card addSubview:tag];
+        }
+        if (!forumRow && !reqRow && !newYearRow && self.notifUnread > 0) {
             UILabel *badge = LBL(CGRectMake(w - 100, 19, 26, 18), [NSString stringWithFormat:@"%ld", (long)self.notifUnread],
                                  10.5, UIFontWeightSemibold, [UIColor whiteColor]);
             badge.textAlignment = NSTextAlignmentCenter;
@@ -19381,6 +19485,11 @@ static NSString *LGChatMediaDir(void) {
         if (indexPath.row == 0) { if (self.onOpenForum) { self.onOpenForum(); } }
         else if (indexPath.row == 1) {
             [self.navigationController pushViewController:[[LGRequestsViewController alloc] init] animated:YES];
+        }
+        else if (indexPath.row == 3) {
+            LGNewYearViewController *page = [[LGNewYearViewController alloc] init];
+            page.modalPresentationStyle = UIModalPresentationFullScreen;
+            [self presentViewController:page animated:YES completion:nil];
         }
         else { if (self.onOpenNotif) { self.onOpenNotif(); } }
         return;
@@ -25405,6 +25514,249 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     /* 先发再关，避免关闭动画期间会话状态断掉 */
     if (pick) { pick(card); }
     [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+@end
+
+
+
+#pragma mark - 简易全屏播放器（论坛视频）
+
+@implementation LGSimpleVideoViewController {
+    AVPlayer *_player;
+    AVPlayerLayer *_layer;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor blackColor];
+    if (!self.videoURL) { return; }
+    _player = [AVPlayer playerWithURL:self.videoURL];
+    _layer = [AVPlayerLayer playerLayerWithPlayer:_player];
+    _layer.frame = self.view.bounds;
+    _layer.videoGravity = AVLayerVideoGravityResizeAspect;
+    [self.view.layer addSublayer:_layer];
+    [_player play];
+
+    UIButton *close = BTN(CGRectMake(16, 48, 40, 40), @"", self, @selector(closeSelf));
+    [close setImage:LGIconImage(@"xmark", 18) forState:UIControlStateNormal];
+    close.tintColor = [UIColor whiteColor];
+    close.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.15];
+    close.layer.cornerRadius = 20;
+    [self.view addSubview:close];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    _layer.frame = self.view.bounds;
+}
+
+- (void)closeSelf {
+    [_player pause];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+@end
+
+#pragma mark - 2027 跨年
+
+@implementation LGNewYearViewController {
+    UILabel *_dayLabel, *_hourLabel, *_minLabel, *_secLabel, *_watchLabel;
+    NSTimer *_tick, *_poll;
+    NSInteger _latestId;
+    NSTimeInterval _targetTs;
+    NSMutableArray *_lanes;
+    BOOL _sending;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+
+    CAGradientLayer *bg = [CAGradientLayer layer];
+    bg.frame = self.view.bounds;
+    bg.colors = @[(id)[UIColor colorWithRed:0.05 green:0.04 blue:0.12 alpha:1].CGColor,
+                  (id)[UIColor colorWithRed:0.20 green:0.08 blue:0.30 alpha:1].CGColor,
+                  (id)[UIColor colorWithRed:0.03 green:0.03 blue:0.08 alpha:1].CGColor];
+    bg.locations = @[@0, @0.55, @1];
+    [self.view.layer addSublayer:bg];
+    _lanes = [NSMutableArray array];
+
+    UIButton *back = BTN(CGRectMake(16, 50, 40, 40), @"", self, @selector(closeSelf));
+    [back setImage:LGIconImage(@"chevron.left", 18) forState:UIControlStateNormal];
+    back.tintColor = [UIColor whiteColor];
+    [self.view addSubview:back];
+
+    UILabel *title = LBL(CGRectMake(0, 58, w, 26), @"2027 跨年", 18, UIFontWeightBold, [UIColor whiteColor]);
+    title.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:title];
+
+    UIButton *edit = BTN(CGRectMake(w - 58, 52, 42, 42), @"", self, @selector(composeTapped));
+    [edit setImage:LGIconImage(@"square.and.pencil", 18) forState:UIControlStateNormal];
+    edit.tintColor = [UIColor whiteColor];
+    edit.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
+    edit.layer.cornerRadius = 21;
+    [self.view addSubview:edit];
+
+    UILabel *hint = LBL(CGRectMake(20, h * 0.30, w - 40, 20), @"距离 2027 还有", 13, UIFontWeightRegular,
+                        [[UIColor whiteColor] colorWithAlphaComponent:0.7]);
+    hint.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:hint];
+
+    _dayLabel = [self digitLabel:CGRectMake(w / 2 - 158, h * 0.35, 70, 54)];
+    _hourLabel = [self digitLabel:CGRectMake(w / 2 - 78, h * 0.35, 70, 54)];
+    _minLabel = [self digitLabel:CGRectMake(w / 2 + 2, h * 0.35, 70, 54)];
+    _secLabel = [self digitLabel:CGRectMake(w / 2 + 82, h * 0.35, 70, 54)];
+    NSArray *caps = @[@"天", @"时", @"分", @"秒"];
+    for (NSInteger i = 0; i < 4; i++) {
+        UILabel *cap = LBL(CGRectMake(w / 2 - 158 + i * 80, h * 0.35 + 58, 70, 18), caps[i], 11,
+                           UIFontWeightRegular, [[UIColor whiteColor] colorWithAlphaComponent:0.6]);
+        cap.textAlignment = NSTextAlignmentCenter;
+        [self.view addSubview:cap];
+    }
+
+    _watchLabel = LBL(CGRectMake(20, h - 58, 220, 22), @"0 人正在观看", 12, UIFontWeightMedium,
+                      [[UIColor whiteColor] colorWithAlphaComponent:0.85]);
+    [self.view addSubview:_watchLabel];
+
+    UILabel *tip = LBL(CGRectMake(w - 220, h - 58, 200, 22), @"点右上角发弹幕", 11, UIFontWeightRegular,
+                       [[UIColor whiteColor] colorWithAlphaComponent:0.45]);
+    tip.textAlignment = NSTextAlignmentRight;
+    [self.view addSubview:tip];
+
+    [self loadInfo];
+    _tick = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { [self tick]; }];
+    _poll = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer *t) { [self pollMessages]; }];
+}
+
+- (UILabel *)digitLabel:(CGRect)frame {
+    UILabel *l = LBL(frame, @"--", 40, UIFontWeightBold, [UIColor whiteColor]);
+    l.textAlignment = NSTextAlignmentCenter;
+    l.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10];
+    l.layer.cornerRadius = 16;
+    l.clipsToBounds = YES;
+    [self.view addSubview:l];
+    return l;
+}
+
+- (void)closeSelf { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)loadInfo {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:@"/newyear" completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_ || error || ![json isKindOfClass:[NSDictionary class]]) { return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSDictionary *target = [json[@"target"] isKindOfClass:[NSDictionary class]] ? json[@"target"] : nil;
+            NSTimeInterval ts = [target[@"ts"] doubleValue];
+            if (ts > 0) { self_->_targetTs = ts; }
+            NSInteger watchers = [json[@"watchers"] integerValue];
+            self_->_watchLabel.text = [NSString stringWithFormat:@"%ld 人正在观看", (long)watchers];
+            NSArray *msgs = [json[@"messages"] isKindOfClass:[NSArray class]] ? json[@"messages"] : @[];
+            for (NSDictionary *m in msgs) { [self_ flyMessage:m]; }
+            self_->_latestId = [[json[@"latestId"] description] integerValue];
+            [self_ tick];
+        });
+    }];
+}
+
+- (void)tick {
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    NSInteger left = (NSInteger)MAX(0, _targetTs - now);
+    if (_targetTs <= 0) { left = 0; }
+    _dayLabel.text = [NSString stringWithFormat:@"%ld", (long)(left / 86400)];
+    _hourLabel.text = [NSString stringWithFormat:@"%02ld", (long)((left % 86400) / 3600)];
+    _minLabel.text = [NSString stringWithFormat:@"%02ld", (long)((left % 3600) / 60)];
+    _secLabel.text = [NSString stringWithFormat:@"%02ld", (long)(left % 60)];
+}
+
+- (void)pollMessages {
+    __weak typeof(self) weakSelf = self;
+    NSString *path = [NSString stringWithFormat:@"/newyear_messages?after=%ld&limit=50", (long)_latestId];
+    [LGAPI get:path completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_ || error || ![json isKindOfClass:[NSDictionary class]]) { return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSArray *msgs = [json[@"messages"] isKindOfClass:[NSArray class]] ? json[@"messages"] : @[];
+            for (NSDictionary *m in msgs) {
+                [self_ flyMessage:m];
+                NSInteger mid = [[m[@"id"] description] integerValue];
+                if (mid > self_->_latestId) { self_->_latestId = mid; }
+            }
+            NSInteger watchers = [json[@"watchers"] integerValue];
+            if (watchers >= 0) { self_->_watchLabel.text = [NSString stringWithFormat:@"%ld 人正在观看", (long)watchers]; }
+        });
+    }];
+}
+
+- (void)flyMessage:(NSDictionary *)m {
+    NSString *text = STR(m[@"text"]);
+    if (!text.length) { return; }
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+    UILabel *label = LBL(CGRectZero, text, 15, UIFontWeightSemibold, [UIColor whiteColor]);
+    label.textAlignment = NSTextAlignmentCenter;
+    label.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.35];
+    label.layer.cornerRadius = 13;
+    label.clipsToBounds = YES;
+    unsigned int hex = 0;
+    NSString *color = STR(m[@"color"]);
+    if (color.length == 7) {
+        NSScanner *sc = [NSScanner scannerWithString:[color substringFromIndex:1]];
+        [sc scanHexInt:&hex];
+        label.textColor = [UIColor colorWithRed:((hex >> 16) & 0xFF) / 255.0
+                                          green:((hex >> 8) & 0xFF) / 255.0
+                                           blue:(hex & 0xFF) / 255.0 alpha:1];
+    }
+    CGSize size = [text sizeWithAttributes:@{NSFontAttributeName: label.font}];
+    label.frame = CGRectMake(w, 0, size.width + 26, 28);
+    CGFloat laneY = h * 0.46 + (CGFloat)(arc4random_uniform(6)) * 34;
+    label.center = CGPointMake(w + label.bounds.size.width / 2, laneY);
+    [self.view addSubview:label];
+    [UIView animateWithDuration:9.0 delay:0 options:UIViewAnimationOptionCurveLinear animations:^{
+        label.center = CGPointMake(-label.bounds.size.width, laneY);
+    } completion:^(BOOL finished) { [label removeFromSuperview]; }];
+}
+
+- (void)composeTapped {
+    if (_sending) { return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"发弹幕" message:@"说点什么，大家都能看到"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"最多 60 字";
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"发送" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        NSString *text = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (!text.length) { return; }
+        if (text.length > 60) { text = [text substringToIndex:60]; }
+        self_->_sending = YES;
+        [LGAPI post:@"/newyear_msg" body:@{@"text": text, @"cid": [[NSUUID UUID] UUIDString]} completion:^(NSDictionary *json, NSError *error) {
+            typeof(self) self2 = weakSelf;
+            if (!self2) { return; }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self2->_sending = NO;
+                if (error || [json[@"ok"] isEqual:@NO]) {
+                    LGToast(error ? error.localizedDescription : (STR(json[@"error"]).length ? STR(json[@"error"]) : @"发送失败"));
+                    return;
+                }
+                NSDictionary *msg = [json[@"message"] isKindOfClass:[NSDictionary class]] ? json[@"message"] : nil;
+                if (msg) { [self2 flyMessage:msg]; }
+                [self2 pollMessages];
+            });
+        }];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    [_tick invalidate];
+    [_poll invalidate];
 }
 
 @end
