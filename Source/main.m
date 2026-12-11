@@ -9324,6 +9324,11 @@ static dispatch_queue_t LGSaveQueue(void) {
 
 - (NSArray *)sortedConversations {
     NSMutableArray *list = [[self.conversations allValues] mutableCopy];
+    /* 14514 是跨年专用群，只在跨年页半屏里出现，不进普通聊天列表 */
+    for (NSInteger i = (NSInteger)list.count - 1; i >= 0; i--) {
+        NSString *key = STR(list[i][@"key"]);
+        if ([key isEqualToString:@"g:14514"]) { [list removeObjectAtIndex:i]; }
+    }
     [list sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         BOOL pa = [a[@"pinned"] boolValue], pb = [b[@"pinned"] boolValue];
         if (pa != pb) { return pa ? NSOrderedAscending : NSOrderedDescending; }
@@ -26171,12 +26176,281 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 
 #pragma mark - 2027 跨年
 
+
+#pragma mark - 跨年半屏群聊
+
+@interface LGNyChatPanel : UIView <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) NSMutableArray *messages;
+@property (nonatomic, strong) UITextField *input;
+@property (nonatomic, copy) void (^onCollapse)(void);
+@end
+
+@implementation LGNyChatPanel
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor colorWithRed:0.075 green:0.07 blue:0.09 alpha:1.0];
+        self.layer.cornerRadius = 22;
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        self.clipsToBounds = YES;
+        self.messages = [NSMutableArray array];
+
+        UIButton *collapse = [UIButton buttonWithType:UIButtonTypeSystem];
+        collapse.frame = CGRectMake(12, 10, 40, 32);
+        [collapse setImage:[UIImage systemImageNamed:@"chevron.down"] forState:UIControlStateNormal];
+        collapse.tintColor = [UIColor whiteColor];
+        collapse.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10];
+        collapse.layer.cornerRadius = 14;
+        [collapse addTarget:self action:@selector(collapseTapped) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:collapse];
+
+        UILabel *title = LBL(CGRectMake(60, 10, frame.size.width - 120, 32), @"2027 跨年群 · 14514", 14, UIFontWeightSemibold, [UIColor whiteColor]);
+        title.textAlignment = NSTextAlignmentCenter;
+        title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        [self addSubview:title];
+
+        UILabel *note = LBL(CGRectMake(frame.size.width - 178, 16, 168, 20), @"2027-01-07 解散", 11, UIFontWeightRegular,
+                            [[UIColor whiteColor] colorWithAlphaComponent:0.45]);
+        note.textAlignment = NSTextAlignmentRight;
+        note.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        [self addSubview:note];
+
+        self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 48, frame.size.width, frame.size.height - 48 - 56)
+                                                   style:UITableViewStylePlain];
+        self.table.backgroundColor = [UIColor clearColor];
+        self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+        self.table.dataSource = self;
+        self.table.delegate = self;
+        self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+        self.table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self addSubview:self.table];
+
+        UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, frame.size.height - 56, frame.size.width, 56)];
+        bar.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.06];
+        bar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+        [self addSubview:bar];
+
+        self.input = [[UITextField alloc] initWithFrame:CGRectMake(14, 10, frame.size.width - 14 - 106, 36)];
+        self.input.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10];
+        self.input.layer.cornerRadius = 18;
+        self.input.layer.cornerCurve = kCACornerCurveContinuous;
+        self.input.borderStyle = UITextBorderStyleNone;
+        self.input.textColor = [UIColor whiteColor];
+        self.input.font = [UIFont systemFontOfSize:14];
+        self.input.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"说点什么…" attributes:@{
+            NSForegroundColorAttributeName: [[UIColor whiteColor] colorWithAlphaComponent:0.35]
+        }];
+        self.input.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 14, 36)];
+        self.input.leftViewMode = UITextFieldViewModeAlways;
+        self.input.returnKeyType = UIReturnKeySend;
+        self.input.delegate = self;
+        self.input.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        [bar addSubview:self.input];
+
+        UIButton *emoji = [UIButton buttonWithType:UIButtonTypeSystem];
+        emoji.frame = CGRectMake(frame.size.width - 88, 12, 34, 32);
+        [emoji setTitle:@"😀" forState:UIControlStateNormal];
+        emoji.titleLabel.font = [UIFont systemFontOfSize:18];
+        emoji.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        [emoji addTarget:self action:@selector(emojiTapped) forControlEvents:UIControlEventTouchUpInside];
+        [bar addSubview:emoji];
+
+        UIButton *send = [UIButton buttonWithType:UIButtonTypeSystem];
+        send.frame = CGRectMake(frame.size.width - 52, 12, 40, 32);
+        send.backgroundColor = [UIColor whiteColor];
+        send.layer.cornerRadius = 16;
+        [send setTitle:@"发送" forState:UIControlStateNormal];
+        [send setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+        send.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        [send addTarget:self action:@selector(sendTapped) forControlEvents:UIControlEventTouchUpInside];
+        send.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        [bar addSubview:send];
+
+        [self reloadFromStore];
+        __weak typeof(self) weakPanel = self;
+        [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer *t) {
+            typeof(self) strong = weakPanel;
+            if (!strong) { [t invalidate]; return; }
+            [strong reloadFromStore];
+        }];
+        [self pullFromServer];
+    }
+    return self;
+}
+
+- (void)pullFromServer {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:@"/messages?gid=14514&limit=50" completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_ || error || ![json isKindOfClass:[NSDictionary class]]) { return; }
+        NSArray *list = [json[@"messages"] isKindOfClass:[NSArray class]] ? json[@"messages"] : nil;
+        if (!list.count) { return; }
+        for (NSDictionary *m in list) { [[LGChatStore shared] ingest:m]; }
+        [[LGChatStore shared] save];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self_ reloadFromStore]; });
+    }];
+}
+
+- (void)collapseTapped {
+    if (self.onCollapse) { self.onCollapse(); }
+}
+
+- (void)reloadFromStore {
+    NSMutableDictionary *conv = [[LGChatStore shared] convForKey:@"g:14514" create:NO];
+    NSArray *raw = conv[@"messages"] ?: @[];
+    NSMutableArray *list = [NSMutableArray array];
+    for (NSDictionary *m in raw) {
+        NSString *type = STR(m[@"type"]);
+        if (type.length && ![type isEqualToString:@"text"]) { continue; }
+        NSString *text = STR(m[@"content"]);
+        if (!text.length) { text = LGPreviewText(m); }
+        if (!text.length) { continue; }
+        NSMutableDictionary *cp = [m mutableCopy];
+        cp[@"_text"] = text;
+        [list addObject:cp];
+    }
+    if (list.count == self.messages.count) {
+        BOOL same = YES;
+        for (NSInteger i = 0; i < (NSInteger)list.count; i++) {
+            if (![STR(list[i][@"id"]) isEqualToString:STR(self.messages[i][@"id"])]) { same = NO; break; }
+        }
+        if (same) { return; }
+    }
+    self.messages = list;
+    [self.table reloadData];
+    if (self.messages.count) {
+        [self.table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:self.messages.count - 1 inSection:0]
+                          atScrollPosition:UITableViewScrollPositionBottom animated:NO];
+    }
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.messages.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *m = self.messages[indexPath.row];
+    CGFloat textH = LGForumTextH(STR(m[@"_text"]), tableView.bounds.size.width - 120, [UIFont systemFontOfSize:14], 0);
+    return 24 + MAX(20, textH) + 10;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ny"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"ny"];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UILabel *name = LBL(CGRectZero, @"", 11, UIFontWeightMedium, [[UIColor whiteColor] colorWithAlphaComponent:0.45]);
+        name.tag = 9101;
+        [cell.contentView addSubview:name];
+        UIView *bubble = [[UIView alloc] initWithFrame:CGRectZero];
+        bubble.tag = 9102;
+        bubble.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
+        bubble.layer.cornerRadius = 12;
+        bubble.layer.cornerCurve = kCACornerCurveContinuous;
+        [cell.contentView addSubview:bubble];
+        UILabel *body = LBL(CGRectZero, @"", 14, UIFontWeightRegular, [UIColor whiteColor]);
+        body.numberOfLines = 0;
+        body.tag = 9103;
+        [cell.contentView addSubview:body];
+    }
+    NSDictionary *m = self.messages[indexPath.row];
+    NSString *from = STR(m[@"from"]);
+    NSString *name = STR(m[@"from_name"]);
+    if (!name.length) { name = [[LGChatStore shared].people[from][@"name"] description]; }
+    if (!name.length) { name = [from isEqualToString:LGMeId()] ? @"我" : ([from isEqualToString:@"0"] ? @"官方" : [NSString stringWithFormat:@"用户 %@", from]); }
+    UILabel *nameLab = [cell.contentView viewWithTag:9101];
+    nameLab.frame = CGRectMake(16, 2, tableView.bounds.size.width - 32, 14);
+    nameLab.text = name;
+    CGFloat textW = tableView.bounds.size.width - 120;
+    CGFloat textH = LGForumTextH(STR(m[@"_text"]), textW, [UIFont systemFontOfSize:14], 0);
+    UIView *bubble = [cell.contentView viewWithTag:9102];
+    bubble.frame = CGRectMake(16, 20, MIN(tableView.bounds.size.width - 48, textW + 24), MAX(20, textH) + 12);
+    UILabel *body = [cell.contentView viewWithTag:9103];
+    body.frame = CGRectInset(bubble.frame, 12, 6);
+    body.text = STR(m[@"_text"]);
+    return cell;
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [self sendTapped];
+    return YES;
+}
+
+- (void)emojiTapped {
+    NSArray *list = @[@"😀", @"😂", @"👍", @"❤️", @"🎉", @"🥳", @"🔥", @"👏"];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"表情" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *e in list) {
+        [sheet addAction:[UIAlertAction actionWithTitle:e style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            self.input.text = [NSString stringWithFormat:@"%@%@", self.input.text ?: @"", e];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    UIViewController *host = self.lgHostViewController;
+    if (host) { [host presentViewController:sheet animated:YES completion:nil]; }
+}
+
+- (UIViewController *)lgHostViewController {
+    UIResponder *r = self;
+    while (r) {
+        if ([r isKindOfClass:[UIViewController class]]) { return (UIViewController *)r; }
+        r = r.nextResponder;
+    }
+    return nil;
+}
+
+- (void)sendTapped {
+    NSString *text = [self.input.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!text.length) { return; }
+    self.input.text = @"";
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    NSMutableDictionary *local = [@{
+        @"id": [NSString stringWithFormat:@"tmp-%lld", (long long)(now * 1000)],
+        @"type": @"text",
+        @"content": text,
+        @"from": LGMeId() ?: @"",
+        @"ts": @(now),
+        @"pending": @YES,
+        @"_text": text
+    } mutableCopy];
+    [self.messages addObject:local];
+    [self.table reloadData];
+    [self.table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:self.messages.count - 1 inSection:0]
+                      atScrollPosition:UITableViewScrollPositionBottom animated:YES];
+    __weak typeof(self) weakSelf = self;
+    [LGAPI post:@"/send" body:@{@"gid": @14514, @"type": @"text", @"content": text} completion:^(NSDictionary *json, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            local[@"pending"] = @NO;
+            if (error || [json[@"ok"] isEqual:@NO]) {
+                NSString *msg = error.localizedDescription ?: STR(json[@"error"]);
+                LGToast(msg.length ? msg : @"发送失败");
+            } else {
+                NSString *sid = STR(json[@"id"]);
+                if (sid.length) { local[@"id"] = sid; }
+                NSDictionary *echo = [json[@"message"] isKindOfClass:[NSDictionary class]] ? json[@"message"] : nil;
+                if (echo) { [[LGChatStore shared] ingest:echo]; }
+                else { [[LGChatStore shared] ingest:local]; [[LGChatStore shared] save]; }
+            }
+            [self_.table reloadData];
+        });
+    }];
+}
+
+@end
+
 @implementation LGNewYearViewController {
     UILabel *_dayLabel, *_hourLabel, *_minLabel, *_secLabel, *_watchLabel, *_titleLabel, *_hintLabel;
     UIView *_dayBox, *_hourBox, *_minBox, *_secBox;
     NSArray *_capLabels;
-    UIButton *_back, *_sendBtn;
+    UIButton *_back, *_sendBtn, *_chatBtn;
     UIView *_syncView;
+    LGNyChatPanel *_panel;
+    BOOL _panelOpen;
     NSArray *_syncDots;
     UILabel *_syncLabel;
     NSTimer *_syncTimer, *_tick, *_poll;
@@ -26209,6 +26483,13 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     _sendBtn.backgroundColor = [UIColor whiteColor];
     _sendBtn.layer.cornerRadius = 16;
     [self.view addSubview:_sendBtn];
+
+    _chatBtn = BTN(CGRectZero, @"看看大家在说什么", self, @selector(toggleChatPanel));
+    [_chatBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    _chatBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    _chatBtn.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.14];
+    _chatBtn.layer.cornerRadius = 16;
+    [self.view addSubview:_chatBtn];
 
     _hintLabel = LBL(CGRectZero, @"距离 2027 还有", 12, UIFontWeightRegular,
                      [[UIColor whiteColor] colorWithAlphaComponent:0.55]);
@@ -26330,6 +26611,8 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     _back.frame = CGRectMake(16, 16, 38, 38);
     _titleLabel.frame = CGRectMake(0, 22, w, 24);
     _sendBtn.frame = CGRectMake(w - 108, 16, 92, 32);
+    _chatBtn.frame = CGRectMake(w - 108 - 134, 16, 126, 32);
+    if (_panelOpen) { _panel.frame = CGRectMake(0, h * 0.44, w, h * 0.56); }
 
     CGFloat boxW = MIN(104, (w - 140) / 4.0);
     CGFloat boxH = 84;
@@ -26450,6 +26733,53 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [UIView animateWithDuration:9.0 delay:0 options:UIViewAnimationOptionCurveLinear animations:^{
         label.center = CGPointMake(-label.bounds.size.width, laneY);
     } completion:^(BOOL finished) { [label removeFromSuperview]; }];
+}
+
+- (void)toggleChatPanel {
+    if (_panelOpen) { [self hideChatPanel]; return; }
+    [self showChatPanel];
+}
+
+- (NSArray *)timerContentViews {
+    NSMutableArray *list = [NSMutableArray array];
+    if (_hintLabel) { [list addObject:_hintLabel]; }
+    for (UIView *b in @[_dayBox, _hourBox, _minBox, _secBox]) { if (b) { [list addObject:b]; } }
+    for (UILabel *cap in _capLabels) { [list addObject:cap]; }
+    if (_watchLabel) { [list addObject:_watchLabel]; }
+    return list;
+}
+
+- (void)showChatPanel {
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    if (!_panel) {
+        _panel = [[LGNyChatPanel alloc] initWithFrame:CGRectMake(0, h, w, h * 0.56)];
+        __weak typeof(self) weakSelf = self;
+        _panel.onCollapse = ^{ [weakSelf hideChatPanel]; };
+        [self.view addSubview:_panel];
+    }
+    _panelOpen = YES;
+    [self.view bringSubviewToFront:_panel];
+    [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.92 initialSpringVelocity:0.4
+                        options:UIViewAnimationOptionCurveEaseOut animations:^{
+        self->_panel.frame = CGRectMake(0, h * 0.44, w, h * 0.56);
+        for (UIView *v in [self timerContentViews]) {
+            v.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.62, 0.62),
+                                                  CGAffineTransformMakeTranslation(0, -h * 0.20 / 0.62));
+        }
+    } completion:nil];
+}
+
+- (void)hideChatPanel {
+    if (!_panel) { return; }
+    _panelOpen = NO;
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    [UIView animateWithDuration:0.28 animations:^{
+        self->_panel.frame = CGRectMake(0, h, w, h * 0.56);
+        for (UIView *v in [self timerContentViews]) { v.transform = CGAffineTransformIdentity; }
+    } completion:^(BOOL finished) {
+        [self->_panel removeFromSuperview];
+        self->_panel = nil;
+    }];
 }
 
 - (void)composeTapped {
