@@ -7003,12 +7003,43 @@ static BOOL LGForumFavToggle(NSDictionary *post) {
 
 @end
 
+
+
+static NSString *LGForumReplyAudioURL(NSDictionary *reply) {
+    id raw = reply[@"audio"];
+    if ([raw isKindOfClass:[NSDictionary class]]) { raw = ((NSDictionary *)raw)[@"url"]; }
+    NSString *url = AbsoluteURL(STR(raw));
+    return url.length ? url : @"";
+}
+
+/* 论坛评论语音：先下到内存再播，避免直连 403 */
+static AVAudioPlayer *gForumAudioPlayer = nil;
+static void LGPlayForumAudio(NSString *raw) {
+    NSString *url = LGShareURL(AbsoluteURL(raw));
+    if (!url.length) { return; }
+    [gForumAudioPlayer stop];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    NSString *ck = LGCookieHeader();
+    if (ck.length) { [req setValue:ck forHTTPHeaderField:@"Cookie"]; }
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *error) {
+        if (!data.length) {
+            dispatch_async(dispatch_get_main_queue(), ^{ LGToast(@"语音加载失败"); });
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            gForumAudioPlayer = [[AVAudioPlayer alloc] initWithData:data error:nil];
+            [gForumAudioPlayer play];
+        });
+    }] resume];
+}
+
 @interface ForumDetailViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) NSDictionary *post;
 @property (nonatomic, strong) NSMutableArray *replies;
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) UITextField *inputField;
 @property (nonatomic, strong) UIButton *sendButton;
+@property (nonatomic, strong) UIButton *voiceButton;
 @property (nonatomic, strong) UILabel *replyTargetLabel;
 @property (nonatomic, assign) NSInteger replyParent;
 @property (nonatomic, copy) NSString *replyToName;
@@ -7502,7 +7533,16 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     inputBar.backgroundColor = M3Container();
     inputBar.tag = 7100;
     [self.view addSubview:inputBar];
-    self.inputField = FIELD(CGRectMake(12, 12, w - 92, 40), @"写评论…", NO);
+    UIButton *voiceBtn = BTN(CGRectMake(10, 12, 40, 40), @"", self, NULL);
+    [voiceBtn setImage:LGIconImage(@"mic.fill", 18) forState:UIControlStateNormal];
+    voiceBtn.tintColor = M3Primary();
+    voiceBtn.tag = 7500;
+    [voiceBtn addTarget:self action:@selector(voiceDown) forControlEvents:UIControlEventTouchDown];
+    [voiceBtn addTarget:self action:@selector(voiceUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    self.voiceButton = voiceBtn;
+    [inputBar addSubview:voiceBtn];
+
+    self.inputField = FIELD(CGRectMake(56, 12, w - 136, 40), @"写评论…", NO);
     self.inputField.delegate = self;
     self.inputField.returnKeyType = UIReturnKeySend;
     [inputBar addSubview:self.inputField];
@@ -7735,7 +7775,8 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     CGFloat indent = nested ? 64 : 92;
     CGFloat textH = LGForumTextH([self displayTextForReply:reply], w - indent, [UIFont systemFontOfSize:13], 0);
     CGFloat extra = ([row[@"count"] integerValue] > 0) ? 26 : 0;
-    return 66 + textH + extra;
+    CGFloat audioH = LGForumReplyAudioURL(reply).length ? 40 : 0;
+    return 66 + textH + audioH + extra;
 }
 
 - (CGFloat)postHeightForWidth:(CGFloat)w {
@@ -7838,6 +7879,25 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     UILabel *body = LBL(CGRectMake(textX, 42, textW, textH), text, 13, UIFontWeightRegular, M3OnSurface());
     body.numberOfLines = 0;
     [cell.contentView addSubview:body];
+
+    NSString *audioURL = LGForumReplyAudioURL(reply);
+    if (audioURL.length) {
+        double dur = 0;
+        id araw = reply[@"audio"];
+        if ([araw isKindOfClass:[NSDictionary class]]) { dur = [((NSDictionary *)araw)[@"duration"] doubleValue]; }
+        UIButton *voice = [UIButton buttonWithType:UIButtonTypeSystem];
+        NSString *title = dur > 0 ? [NSString stringWithFormat:@"▶  语音 %.0f″", dur] : @"▶  语音";
+        voice.frame = CGRectMake(textX, 42 + textH + 4, 132, 32);
+        voice.backgroundColor = M3High();
+        voice.layer.cornerRadius = 16;
+        voice.layer.cornerCurve = kCACornerCurveContinuous;
+        voice.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+        [voice setTitle:title forState:UIControlStateNormal];
+        [voice setTitleColor:M3Primary() forState:UIControlStateNormal];
+        voice.accessibilityIdentifier = audioURL;
+        [voice addTarget:self action:@selector(playReplyVoice:) forControlEvents:UIControlEventTouchUpInside];
+        [cell.contentView addSubview:voice];
+    }
 
     BOOL liked = [reply[@"liked"] boolValue];
     UIButton *like = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -8030,6 +8090,10 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     [self presentViewController:viewer animated:YES completion:nil];
 }
 
+- (void)playReplyVoice:(UIButton *)sender {
+    LGPlayForumAudio(sender.accessibilityIdentifier);
+}
+
 - (void)postLikeTapped {
     NSMutableDictionary *post = [self.post mutableCopy];
     BOOL liked = ![post[@"liked"] boolValue];
@@ -8065,6 +8129,62 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     [self sendTapped];
     return YES;
+}
+
+- (void)voiceDown {
+    if (![[LGRecorder shared] start]) { return; }
+    self.voiceButton.backgroundColor = [UIColor colorWithRed:0.94 green:0.19 blue:0.24 alpha:0.15];
+    self.voiceButton.tintColor = [UIColor colorWithRed:0.94 green:0.19 blue:0.24 alpha:1];
+    LGToast(@"松开发送，上滑取消");
+}
+
+- (void)voiceUp {
+    if (![[LGRecorder shared] recording]) {
+        self.voiceButton.backgroundColor = [UIColor clearColor];
+        self.voiceButton.tintColor = M3Primary();
+        return;
+    }
+    double seconds = 0;
+    NSData *data = [[LGRecorder shared] stopWithDuration:&seconds];
+    self.voiceButton.backgroundColor = [UIColor clearColor];
+    self.voiceButton.tintColor = M3Primary();
+    if (!data.length || seconds < 0.6) { LGToast(@"说话时间太短"); return; }
+    if (seconds > 60) { seconds = 60; }
+    LGToast(@"语音上传中…");
+    __weak typeof(self) weakSelf = self;
+    LGUploadFile(data, @"forum.m4a", @"audio/m4a", ^(NSString *url) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (!url.length) { LGToast(@"语音上传失败"); return; }
+        NSMutableDictionary *body = [@{@"pid": self_.post[@"id"] ?: @0, @"text": @""} mutableCopy];
+        body[@"audio"] = @{@"url": url, @"duration": @(seconds)};
+        if (self_.replyParent > 0) { body[@"parent"] = @(self_.replyParent); }
+        self_.sendButton.enabled = NO;
+        [LGAPI post:@"/forum_reply" body:body completion:^(NSDictionary *json, NSError *error) {
+            typeof(self) self2 = weakSelf;
+            if (!self2) { return; }
+            self2.sendButton.enabled = YES;
+            if (error || [json[@"ok"] isEqual:@NO]) {
+                NSString *msg = error.localizedDescription ?: STR(json[@"error"]);
+                LGToast(msg.length ? msg : @"语音评论失败");
+                return;
+            }
+            self2.replyParent = 0;
+            self2.replyToName = @"";
+            self2.replyTargetLabel.text = @"";
+            self2.inputField.placeholder = @"写评论…";
+            NSDictionary *fresh = [json[@"reply"] isKindOfClass:[NSDictionary class]] ? json[@"reply"] : nil;
+            if (fresh) {
+                [self2.replies addObject:fresh];
+                [self2 rebuildRows];
+                [self2.table reloadData];
+                [self2 updateEmptyState];
+            } else {
+                [self2 loadDetail];
+            }
+            if (self2.onChanged) { self2.onChanged(); }
+        }];
+    });
 }
 
 - (void)sendTapped {
@@ -9623,6 +9743,124 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     }
 }
 
+#pragma mark - 扫码进群
+
+@interface LGGroupScanViewController : UIViewController <AVCaptureMetadataOutputObjectsDelegate>
+@property (nonatomic, strong) AVCaptureSession *session;
+@property (nonatomic, strong) AVCaptureVideoPreviewLayer *previewLayer;
+@property (nonatomic, strong) UILabel *tipLabel;
+@property (nonatomic, assign) BOOL handled;
+@end
+
+@implementation LGGroupScanViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor blackColor];
+    CGFloat w = self.view.bounds.size.width;
+
+    UIButton *back = BTN(CGRectMake(16, 50, 40, 40), @"", self, @selector(closeSelf));
+    [back setImage:LGIconImage(@"xmark", 18) forState:UIControlStateNormal];
+    back.tintColor = [UIColor whiteColor];
+    [self.view addSubview:back];
+
+    self.tipLabel = LBL(CGRectMake(30, self.view.bounds.size.height - 110, w - 60, 24),
+                        @"对准群二维码，自动进群", 13, UIFontWeightRegular, [UIColor whiteColor]);
+    self.tipLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:self.tipLabel];
+
+    self.session = [[AVCaptureSession alloc] init];
+    AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
+    if (!device) { self.tipLabel.text = @"没有可用摄像头"; return; }
+    NSError *error = nil;
+    AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&error];
+    if (error || !input) { self.tipLabel.text = @"摄像头不可用"; return; }
+    if ([self.session canAddInput:input]) { [self.session addInput:input]; }
+    AVCaptureMetadataOutput *output = [[AVCaptureMetadataOutput alloc] init];
+    if ([self.session canAddOutput:output]) {
+        [self.session addOutput:output];
+        [output setMetadataObjectsDelegate:self queue:dispatch_get_main_queue()];
+        [output setMetadataObjectTypes:@[AVMetadataObjectTypeQRCode]];
+    }
+    self.previewLayer = [AVCaptureVideoPreviewLayer layerWithSession:self.session];
+    self.previewLayer.frame = self.view.bounds;
+    self.previewLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+    [self.view.layer insertSublayer:self.previewLayer atIndex:0];
+
+    [self.session startRunning];
+}
+
+- (void)closeSelf {
+    [self.session stopRunning];
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
+- (void)captureOutput:(AVCaptureOutput *)output didOutputMetadataObjects:(NSArray *)metadataObjects
+       fromConnection:(AVCaptureConnection *)connection {
+    if (self.handled) { return; }
+    for (AVMetadataObject *obj in metadataObjects) {
+        if (![obj isKindOfClass:[AVMetadataMachineReadableCodeObject class]]) { continue; }
+        NSString *code = ((AVMetadataMachineReadableCodeObject *)obj).stringValue;
+        if (!code.length) { continue; }
+        self.handled = YES;
+        self.tipLabel.text = @"已识别，正在进群…";
+        [self joinGroupFromCode:code];
+        return;
+    }
+}
+
+- (void)joinGroupFromCode:(NSString *)code {
+    NSString *gid = nil;
+    if ([code containsString:@"g="]) {
+        NSArray *parts = [code componentsSeparatedByString:@"g="];
+        if (parts.count > 1) {
+            gid = [[[parts[1] componentsSeparatedByString:@"&"] firstObject]
+                   stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        }
+    } else if ([code containsString:@"gid="]) {
+        NSArray *parts = [code componentsSeparatedByString:@"gid="];
+        if (parts.count > 1) {
+            gid = [[[parts[1] componentsSeparatedByString:@"&"] firstObject]
+                   stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        }
+    } else if (code.length && [code rangeOfCharacterFromSet:
+                               [[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location == NSNotFound) {
+        gid = code;
+    }
+    if (!gid.length) {
+        self.handled = NO;
+        self.tipLabel.text = @"这不是群二维码，换个试试";
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:[NSString stringWithFormat:@"/group_qr_join?gid=%@", gid] completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (error || [json[@"ok"] isEqual:@NO]) {
+            NSString *msg = error.localizedDescription ?: STR(json[@"error"]);
+            self_.handled = NO;
+            self_.tipLabel.text = msg.length ? msg : @"进群失败";
+            return;
+        }
+        NSDictionary *group = [json[@"group"] isKindOfClass:[NSDictionary class]] ? json[@"group"] : nil;
+        NSString *gidNow = STR(group[@"gid"] ?: group[@"id"]);
+        if (!gidNow.length) { gidNow = gid; }
+        BOOL joined = [json[@"joined"] boolValue];
+        LGToast(joined ? @"已加入群聊" : @"你已经在群里了");
+        [[LGChatStore shared] refreshMeta];
+        [self_.session stopRunning];
+        Class chatClass = NSClassFromString(@"ChatViewController");
+        if (!chatClass) { [self_ closeSelf]; return; }
+        UIViewController *chat = [[chatClass alloc] performSelector:NSSelectorFromString(@"initWithKey:")
+                                                         withObject:[NSString stringWithFormat:@"g:%@", gidNow]];
+        if (!chat) { [self_ closeSelf]; return; }
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:chat];
+        [[self_ navigationController] presentViewController:nav animated:YES completion:nil];
+    }];
+}
+
+@end
+
 @implementation ChatListViewController
 
 - (void)viewDidLoad {
@@ -9637,15 +9875,11 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [listTitle addGestureRecognizer:titlePress];
     [self.view addSubview:listTitle];
 
-    UIButton *addFriend = BTN(CGRectMake(w - 96, 58, 38, 34), @"", self, @selector(addFriendTapped));
-    [addFriend setImage:[UIImage systemImageNamed:@"person.badge.plus"] forState:UIControlStateNormal];
-    addFriend.tintColor = M3Primary();
-    [self.view addSubview:addFriend];
-
-    UIButton *newGroup = BTN(CGRectMake(w - 54, 58, 38, 34), @"", self, @selector(newGroupTapped));
-    [newGroup setImage:[UIImage systemImageNamed:@"person.3.fill"] forState:UIControlStateNormal];
-    newGroup.tintColor = M3Primary();
-    [self.view addSubview:newGroup];
+    /* 右上只留一个入口，点开再选：扫一扫进群 / 加好友 / 建群聊 */
+    UIButton *plus = BTN(CGRectMake(w - 54, 58, 38, 34), @"", self, @selector(plusTapped));
+    [plus setImage:LGIconImage(@"plus", 20) forState:UIControlStateNormal];
+    plus.tintColor = M3Primary();
+    [self.view addSubview:plus];
 
     self.searchField = FIELD(CGRectMake(20, 100, w - 40, 42), @"搜索会话或联系人", NO);
     self.searchField.delegate = self;
@@ -10150,6 +10384,25 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [LGAPI post:@"/friend_reject" body:@{@"from": @([from integerValue])} completion:^(NSDictionary *json, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf reloadAll]; });
     }];
+}
+
+- (void)plusTapped {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"扫一扫加入群聊" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        LGGroupScanViewController *scan = [[LGGroupScanViewController alloc] init];
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:scan];
+        nav.modalPresentationStyle = UIModalPresentationFullScreen;
+        [self presentViewController:nav animated:YES completion:nil];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"添加好友" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [self addFriendTapped];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"创建群聊" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [self newGroupTapped];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)addFriendTapped {
@@ -14520,6 +14773,7 @@ static void LGToast(NSString *text) {
 }
 
 @end
+
 
 #pragma mark - 好友页
 
