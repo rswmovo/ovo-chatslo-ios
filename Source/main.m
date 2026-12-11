@@ -90,9 +90,12 @@ static NSString *const LGCoinsChangedNote = @"LGCoinsChanged";
 static void LGCoinsSet(NSInteger coins, BOOL infinite) {
     LGCoinsValue = coins;
     LGCoinsInfiniteFlag = infinite;
+    [[NSUserDefaults standardUserDefaults] setInteger:coins forKey:@"lg.me.coins"];
+    [[NSUserDefaults standardUserDefaults] setBool:infinite forKey:@"lg.me.coins.infinite"];
     [[NSNotificationCenter defaultCenter] postNotificationName:LGCoinsChangedNote object:nil];
 }
 static NSDictionary *LGGroupCached(NSInteger gid);
+
 @interface LGMiniProfileViewController : UIViewController
 @property (nonatomic, assign) NSInteger uid;
 @property (nonatomic, copy) NSString *fallbackName;
@@ -397,6 +400,28 @@ static NSString *STR(id obj) {
     if (!obj || [obj isKindOfClass:[NSNull class]]) { return @""; }
     return [NSString stringWithFormat:@"%@", obj];
 }
+
+/* 我的资料缓存：冷启动先把名字/头像/签名/积分画出来，再走网络核对 */
+static NSString *const LGMeProfileChangedNote = @"LGMeProfileChanged";
+static NSDictionary *LGCachedMeProfile(void) {
+    NSDictionary *cached = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"lg.me.cache"];
+    return [cached isKindOfClass:[NSDictionary class]] ? cached : @{};
+}
+static void LGCacheMeProfile(NSDictionary *user) {
+    if (![user isKindOfClass:[NSDictionary class]]) { return; }
+    NSMutableDictionary *cache = [LGCachedMeProfile() mutableCopy];
+    for (NSString *key in @[@"name", @"avatar", @"signature", @"id"]) {
+        NSString *value = STR(user[key]);
+        if (value.length) { cache[key] = value; }
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:cache forKey:@"lg.me.cache"];
+}
+static void LGCacheMeCoins(NSInteger coins, BOOL infinite) {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setInteger:coins forKey:@"lg.me.coins"];
+    [defaults setBool:infinite forKey:@"lg.me.coins.infinite"];
+}
+
 static NSString *LGMediaURLField(id value) {
     if ([value isKindOfClass:[NSDictionary class]]) {
         NSDictionary *dict = value;
@@ -1112,6 +1137,22 @@ static NSArray *Candidates(NSString *path) {
 }
 
 @end
+
+/* 好友关系解析：不要看到谁都摆「加好友」，已经是好友就换成「发消息」 */
+static void LGResolveFriendState(NSInteger uid, void (^done)(BOOL isFriend)) {
+    if (!done) { return; }
+    if (uid <= 0) { done(NO); return; }
+    [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
+        if (error || ![json isKindOfClass:[NSDictionary class]]) { dispatch_async(dispatch_get_main_queue(), ^{ done(NO); }); return; }
+        NSArray *list = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
+        BOOL hit = NO;
+        for (NSDictionary *one in list) {
+            if (![one isKindOfClass:[NSDictionary class]]) { continue; }
+            if ([STR(one[@"id"]) integerValue] == uid) { hit = YES; break; }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ done(hit); });
+    }];
+}
 
 #pragma mark - E2E：P-256 ECDH + AES-256-CTR + HMAC-SHA256
 
@@ -5879,7 +5920,50 @@ static NSString *LGContentWithoutTags(NSString *content) {
 
     [self buildFeatureList];
 
+    /* 先铺缓存，别等网络 */
+    NSDictionary *cachedMe = LGCachedMeProfile();
+    NSString *cachedName = STR(cachedMe[@"name"]);
+    if (cachedName.length) { self.nameLabel.text = cachedName; }
+    NSString *cachedSign = STR(cachedMe[@"signature"]);
+    if (cachedSign.length) { self.signLabel.text = cachedSign; }
+    NSString *cachedAvatar = AbsoluteURL(STR(cachedMe[@"avatar"]));
+    if (cachedAvatar.length) {
+        __weak typeof(self) weakCacheSelf = self;
+        [LGMedia imageFor:cachedAvatar completion:^(UIImage *img) {
+            if (!img || !weakCacheSelf) { return; }
+            weakCacheSelf.avatarView.image = img;
+            [[weakCacheSelf.avatarView viewWithTag:700] removeFromSuperview];
+        }];
+    }
+    NSInteger cachedCoins = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.me.coins"];
+    if (cachedCoins > 0 && LGCoinsValue < 0) {
+        BOOL cachedInfinite = [[NSUserDefaults standardUserDefaults] boolForKey:@"lg.me.coins.infinite"];
+        LGCoinsValue = cachedCoins;
+        LGCoinsInfiniteFlag = cachedInfinite;
+        self.coinBar.coins = cachedCoins;
+        self.coinBar.infinite = cachedInfinite || [LGMeId() integerValue] == 1;
+    }
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(profileChanged:) name:LGMeProfileChangedNote object:nil];
+
     [self loadProfile];
+}
+
+- (void)profileChanged:(NSNotification *)note {
+    NSDictionary *user = note.object;
+    if (![user isKindOfClass:[NSDictionary class]]) { return; }
+    NSString *name = STR(user[@"name"]);
+    if (name.length) { self.nameLabel.text = name; }
+    NSString *sign = STR(user[@"signature"]);
+    self.signLabel.text = sign.length ? sign : @"这个人很安静";
+    NSString *avatar = AbsoluteURL(STR(user[@"avatar"]));
+    if (avatar.length) {
+        __weak typeof(self) weakSelfAvatar = self;
+        [LGMedia imageFor:avatar completion:^(UIImage *img) {
+            if (!img || !weakSelfAvatar) { return; }
+            weakSelfAvatar.avatarView.image = img;
+            [[weakSelfAvatar.avatarView viewWithTag:700] removeFromSuperview];
+        }];
+    }
 }
 
 - (void)coinsChanged:(NSNotification *)note {
@@ -5895,6 +5979,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
         if (!self_ || error) { return; }
         BOOL inf = [json[@"infinite"] boolValue] || [LGMeId() integerValue] == 1;
         LGCoinsSet([json[@"coins"] integerValue], inf);
+        LGCacheMeCoins([json[@"coins"] integerValue], inf);
         self_.coinBar.coins = [json[@"coins"] integerValue];
         self_.coinBar.infinite = inf;
     }];
@@ -5949,6 +6034,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
         if (!self_) { return; }
         NSDictionary *row = [json[@"user"] isKindOfClass:[NSDictionary class]] ? json[@"user"] : nil;
         if (!row) { return; }
+        LGCacheMeProfile(row);
         NSString *name = STR(row[@"name"]);
         if (name.length) { self_.nameLabel.text = name; }
         NSString *signature = STR(row[@"signature"]);
@@ -8528,6 +8614,43 @@ static void LGNotifyIncoming(NSString *convKey, NSString *title, NSString *body)
 - (void)clearMessagesForKey:(NSString *)key;
 @end
 
+/* 引用索引：服务端会把引用正文剥掉，只留 id，所以本地按 id 记一份，重进也能补回来 */
+static NSMutableDictionary *LGQuoteIndexCache = nil;
+
+static NSMutableDictionary *LGQuoteIndexTable(void) {
+    if (LGQuoteIndexCache) { return LGQuoteIndexCache; }
+    NSDictionary *saved = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"lg.quote.idx"];
+    LGQuoteIndexCache = saved ? [saved mutableCopy] : [NSMutableDictionary dictionary];
+    return LGQuoteIndexCache;
+}
+
+static void LGQuoteIndexRemember(NSDictionary *msg) {
+    if (![msg isKindOfClass:[NSDictionary class]]) { return; }
+    NSString *mid = STR(msg[@"id"]);
+    if (!mid.length || [mid hasPrefix:@"more"]) { return; }
+    NSString *text = LGPreviewText(msg);
+    NSString *name = STR(msg[@"from_name"]);
+    if (!name.length) {
+        NSString *from = STR(msg[@"from"]);
+        if (from.length) { name = STR([LGChatStore shared].people[from][@"name"]); }
+        if (!name.length && [from isEqualToString:STR(LGMeId())]) { name = @"我"; }
+    }
+    if (!text.length) { return; }
+    NSMutableDictionary *table = LGQuoteIndexTable();
+    table[mid] = @{@"name": name ?: @"", @"text": text};
+    if (table.count > 600) {
+        NSArray *keys = [table allKeys];
+        for (NSUInteger i = 0; i + 500 < keys.count; i++) { [table removeObjectForKey:keys[i]]; }
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:table forKey:@"lg.quote.idx"];
+}
+
+static NSDictionary *LGQuoteIndexLookup(NSString *mid) {
+    if (!mid.length) { return nil; }
+    id hit = LGQuoteIndexTable()[mid];
+    return [hit isKindOfClass:[NSDictionary class]] ? hit : nil;
+}
+
 @implementation LGChatStore
 
 + (instancetype)shared {
@@ -9439,6 +9562,17 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     }];
     self.contactList = contacts;
     self.pendingList = store.requests ?: @[];
+    /* 头像先从磁盘热一遍，网络回来的新地址再补 */
+    NSMutableArray *avatarWarm = [NSMutableArray array];
+    for (NSDictionary *u in contacts) {
+        NSString *av = AbsoluteURL(STR(u[@"avatar"]));
+        if (av.length) { [avatarWarm addObject:av]; }
+    }
+    for (NSDictionary *g in store.groups.allValues) {
+        NSString *av = AbsoluteURL(STR(g[@"avatar"]));
+        if (av.length) { [avatarWarm addObject:av]; }
+    }
+    if (avatarWarm.count) { [LGMedia prefetch:avatarWarm limit:80]; }
     [self rebuildContactGroups];
     [self.table reloadData];
     if (self.onUnread) { self.onUnread([store totalUnread]); }
@@ -11309,6 +11443,7 @@ static void LGWarmupSocial(void) {
         [windowed addObjectsFromArray:[tagged subarrayWithRange:NSMakeRange(start, totalCount - start)]];
     }
     self.messages = [self e2eDecoded:windowed];
+    for (NSDictionary *m in self.messages) { LGQuoteIndexRemember(m); }
     [self.table reloadData];
     NSMutableArray *avatarURLs = [NSMutableArray array];
     NSMutableSet *seenUids = [NSMutableSet set];
@@ -11791,6 +11926,8 @@ static void LGWarmupSocial(void) {
     NSString *text = STR(message[@"content"]);
     if (!text.length) { text = LGPreviewText(message); }
     self.quoteMessage = @{@"id": STR(message[@"id"]), @"name": name, @"text": text};
+    /* 引用一条就记一条，服务端把正文剥掉后也能补回来 */
+    LGQuoteIndexRemember(message);
     self.input.placeholder = [NSString stringWithFormat:@"回复 %@…", name];
     self.quoteBarLabel.text = [NSString stringWithFormat:@"引用 %@：%@", name, text];
     self.quoteBar.hidden = NO;
@@ -12578,10 +12715,12 @@ static void LGWarmupSocial(void) {
 }
 
 - (void)sendCard:(NSDictionary *)card {
-    /* 选完名片后再选接收好友，避免只能发到当前会话 */
-    LGSharePickerViewController *page = [[LGSharePickerViewController alloc] init];
-    page.card = card;
-    [self.navigationController pushViewController:page animated:YES];
+    /* 已经在某个会话里，直接发到这里，不再问发给谁 */
+    if (!card) { return; }
+    if (self.selfGroupMuted) { LGToast(@"群已开启全局禁言，暂时不能发言"); return; }
+    [self sendContent:[NSString stringWithFormat:@"[名片] %@", STR(card[@"name"])]
+                 type:@"card"
+                extra:@{@"card": card}];
 }
 
 - (void)voiceModeTapped {
@@ -12951,6 +13090,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     if ([type isEqualToString:@"dice"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"sticker"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) { return 176 + extra + quoteH + ([type isEqualToString:@"image"] ? 38 : 0); }
+    if ([type isEqualToString:@"card"]) { return 200 + extra + quoteH; }
     NSAttributedString *attr = LGChatText(message, NO);
     CGFloat maxWidth = MIN(280, width - 112);
     CGRect rect = [attr boundingRectWithSize:CGSizeMake(maxWidth - 26, CGFLOAT_MAX)
@@ -13018,6 +13158,8 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.cardAvatar.hidden = YES;
     cell.cardInitial.hidden = YES;
     cell.cardAvatar.image = nil;
+    for (NSInteger tag = 8850; tag <= 8854; tag++) { [[cell.contentView viewWithTag:tag] setHidden:YES]; }
+    cell.bubble.layer.cornerRadius = 18;
     cell.textLabel2.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
     cell.textLabel2.numberOfLines = 0;
     cell.textLabel2.textAlignment = NSTextAlignmentLeft;
@@ -13123,7 +13265,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     } else if ([type isEqualToString:@"dice"]) {
         bubbleWidth = 90; bubbleHeight = 90;
     } else if ([type isEqualToString:@"card"]) {
-        bubbleWidth = 240; bubbleHeight = 104;
+        bubbleWidth = 248; bubbleHeight = 152;
     } else if ([type isEqualToString:@"sticker"]) {
         bubbleWidth = 96; bubbleHeight = 96;
     } else if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) {
@@ -13167,6 +13309,11 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
                 if (!qname.length) { qname = STR(src[@"from_name"]); }
                 break;
             }
+        }
+        if (!qtext.length || !qname.length) {
+            NSDictionary *idx = LGQuoteIndexLookup(STR(quote[@"id"]));
+            if (!qtext.length) { qtext = STR(idx[@"text"]); }
+            if (!qname.length) { qname = STR(idx[@"name"]); }
         }
         if (!qtext.length) { qtext = @"[消息]"; }
         ql.text = qname.length ? [NSString stringWithFormat:@"%@：%@", qname, qtext] : qtext;
@@ -13258,41 +13405,75 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         if (!cardName.length) { cardName = groupCard ? @"群名片" : @"个人名片"; }
         NSString *cardDesc = STR(card[@"desc"]);
         if (!cardDesc.length) { cardDesc = groupCard ? @"点击加入群聊" : @"点击查看资料"; }
-        NSMutableAttributedString *cardText = [[NSMutableAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@\n", cardName] attributes:@{
-            NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightMedium],
-            NSForegroundColorAttributeName: M3OnSurface()
-        }];
-        [cardText appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@\n", groupCard ? @"群名片" : @"个人名片"] attributes:@{
-            NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
-            NSForegroundColorAttributeName: M3Variant()
-        }]];
-        [cardText appendAttributedString:[[NSAttributedString alloc] initWithString:cardDesc attributes:@{
-            NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
-            NSForegroundColorAttributeName: M3Variant()
-        }]];
-        [cardText appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n查看资料 ›" attributes:@{
-            NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold],
-            NSForegroundColorAttributeName: M3Primary()
-        }]];
-        CGFloat cAv = 44;
+
+        /* 参考源码里那张卡片：白底、圆角、粗标题、细说明、底部一个实心按钮 */
+        cell.bubble.backgroundColor = M3Container();
+        cell.bubble.layer.cornerRadius = 18;
+        CGFloat innerW = bubbleWidth - 28;
+
+        UILabel *cName = (UILabel *)[cell.contentView viewWithTag:8850];
+        if (!cName) {
+            cName = LBL(CGRectZero, @"", 16, UIFontWeightBold, M3OnSurface());
+            cName.tag = 8850;
+            [cell.contentView addSubview:cName];
+            UILabel *cTag = LBL(CGRectZero, @"", 11, UIFontWeightMedium, M3Variant());
+            cTag.tag = 8851;
+            [cell.contentView addSubview:cTag];
+            UILabel *cDesc = LBL(CGRectZero, @"", 12, UIFontWeightRegular, M3Variant());
+            cDesc.tag = 8852;
+            cDesc.numberOfLines = 2;
+            [cell.contentView addSubview:cDesc];
+            UIImageView *cBtn = [[UIImageView alloc] initWithFrame:CGRectZero];
+            cBtn.tag = 8853;
+            cBtn.backgroundColor = M3Primary();
+            cBtn.layer.cornerRadius = 11;
+            cBtn.layer.cornerCurve = kCACornerCurveContinuous;
+            cBtn.userInteractionEnabled = NO;
+            [cell.contentView addSubview:cBtn];
+            UILabel *cBtnText = LBL(CGRectZero, @"查看资料", 13, UIFontWeightSemibold, [UIColor whiteColor]);
+            cBtnText.tag = 8854;
+            cBtnText.textAlignment = NSTextAlignmentCenter;
+            [cell.contentView addSubview:cBtnText];
+        }
+        UILabel *cTag = (UILabel *)[cell.contentView viewWithTag:8851];
+        UILabel *cDesc = (UILabel *)[cell.contentView viewWithTag:8852];
+        UIView *cBtn = [cell.contentView viewWithTag:8853];
+        UILabel *cBtnText = (UILabel *)[cell.contentView viewWithTag:8854];
+        cName.hidden = NO; cTag.hidden = NO; cDesc.hidden = NO; cBtn.hidden = NO; cBtnText.hidden = NO;
+        cName.frame = CGRectMake(x + 14, bubbleY + 12 + quoteH, innerW - 48, 24);
+        cName.text = cardName;
+        cTag.frame = CGRectMake(x + 14, bubbleY + 36 + quoteH, innerW - 48, 16);
+        cTag.text = groupCard ? @"群名片" : @"个人名片";
+        cDesc.frame = CGRectMake(x + 14, bubbleY + 56 + quoteH, innerW, 34);
+        cDesc.text = cardDesc;
+        cBtn.frame = CGRectMake(x + 14, bubbleY + 104 + quoteH, innerW, 34);
+        cBtnText.frame = cBtn.frame;
+        [(UILabel *)cBtnText setText:(groupCard ? @"查看群资料" : @"查看资料")];
+        [cell.contentView bringSubviewToFront:cName];
+        [cell.contentView bringSubviewToFront:cTag];
+        [cell.contentView bringSubviewToFront:cDesc];
+        [cell.contentView bringSubviewToFront:cBtn];
+        [cell.contentView bringSubviewToFront:cBtnText];
+
+        CGFloat cAv = 40;
         cell.cardAvatar.hidden = NO;
         cell.cardInitial.hidden = NO;
-        cell.cardAvatar.frame = CGRectMake(12, 12 + quoteH, cAv, cAv);
-        cell.cardAvatar.layer.cornerRadius = groupCard ? 14 : cAv / 2;
-        cell.cardInitial.frame = CGRectMake(12, 12 + quoteH, cAv, cAv);
+        cell.cardAvatar.frame = CGRectMake(x + bubbleWidth - 14 - cAv, bubbleY + 12 + quoteH, cAv, cAv);
+        cell.cardAvatar.layer.cornerRadius = groupCard ? 12 : cAv / 2;
+        cell.cardAvatar.layer.cornerCurve = kCACornerCurveContinuous;
+        cell.cardInitial.frame = cell.cardAvatar.frame;
         cell.cardInitial.text = cardName.length ? [cardName substringToIndex:1] : @"?";
+        [cell.contentView bringSubviewToFront:cell.cardAvatar];
+        [cell.contentView bringSubviewToFront:cell.cardInitial];
         NSString *cardAvatarURL = AbsoluteURL(STR(card[@"avatar"]));
+        cell.cardAvatar.image = nil;
         if (cardAvatarURL.length) {
             __weak ChatCell *weakCardCell = cell;
             [LGMedia imageFor:cardAvatarURL completion:^(UIImage *image) {
                 if (image) { weakCardCell.cardAvatar.image = image; weakCardCell.cardInitial.text = @""; }
             }];
         }
-        cell.textLabel2.hidden = NO;
-        cell.textLabel2.attributedText = cardText;
-        cell.textLabel2.numberOfLines = 5;
-        cell.textLabel2.textAlignment = NSTextAlignmentLeft;
-        cell.textLabel2.frame = CGRectMake(12 + cAv + 10, 12 + quoteH, bubbleWidth - (12 + cAv + 10) - 12, bubbleHeight - 24);
+        cell.textLabel2.hidden = YES;
     } else {
         [cell hideUploadRing];
         cell.textLabel2.hidden = NO;
@@ -14247,10 +14428,34 @@ static void LGToast(NSString *text) {
     points.tag = 872;
     [self.view addSubview:points];
 
-    [self.view addSubview:FILLED(CGRectMake(24, 320, w - 48, 48), @"发消息", self, @selector(messageTapped))];
-    [self.view addSubview:BTN(CGRectMake(24, 380, (w - 60) / 2, 44), @"添加好友", self, @selector(addTapped))];
-    [self.view addSubview:BTN(CGRectMake(36 + (w - 60) / 2, 380, (w - 60) / 2, 44), @"拉黑", self, @selector(blockTapped))];
-    [self.view addSubview:BTN(CGRectMake(24, 436, w - 48, 44), @"删除好友", self, @selector(deleteTapped))];
+    UIButton *msgBtn = FILLED(CGRectMake(24, 320, w - 48, 48), @"发消息", self, @selector(messageTapped));
+    msgBtn.tag = 873;
+    [self.view addSubview:msgBtn];
+    UIButton *addBtn = BTN(CGRectMake(24, 380, (w - 60) / 2, 44), @"添加好友", self, @selector(addTapped));
+    addBtn.tag = 874;
+    [self.view addSubview:addBtn];
+    UIButton *blockBtn = BTN(CGRectMake(36 + (w - 60) / 2, 380, (w - 60) / 2, 44), @"拉黑", self, @selector(blockTapped));
+    blockBtn.tag = 875;
+    [self.view addSubview:blockBtn];
+    UIButton *delBtn = BTN(CGRectMake(24, 436, w - 48, 44), @"删除好友", self, @selector(deleteTapped));
+    delBtn.tag = 876;
+    [self.view addSubview:delBtn];
+
+    /* 已经是好友就别再摆加好友，好友操作只在好友关系下出现 */
+    __weak typeof(self) weakStateSelf = self;
+    NSInteger profileUid = [STR(self.user[@"id"]) integerValue];
+    LGResolveFriendState(profileUid, ^(BOOL isFriend) {
+        typeof(self) self_ = weakStateSelf;
+        if (!self_) { return; }
+        BOOL isMe = (profileUid == [LGMeId() integerValue]);
+        [self_.view viewWithTag:873].hidden = !isFriend;
+        [self_.view viewWithTag:874].hidden = isFriend || isMe;
+        [self_.view viewWithTag:875].hidden = !isFriend;
+        [self_.view viewWithTag:876].hidden = !isFriend;
+        if (!isFriend) {
+            [self_.view viewWithTag:874].frame = CGRectMake(24, 380, self_.view.bounds.size.width - 48, 48);
+        }
+    });
 
     [self applyUser:self.user];
     [self reloadProfile];
@@ -16497,7 +16702,20 @@ static void LGGroupPrefetch(NSInteger gid) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (error) { LGToast(error.localizedDescription); return; }
             NSDictionary *user = [json[@"user"] isKindOfClass:[NSDictionary class]] ? json[@"user"] : nil;
-            if (user) { [LGSession saveToken:[LGSession token] user:user]; }
+            if (user) {
+                [LGSession saveToken:[LGSession token] user:user];
+                LGCacheMeProfile(user);
+                /* 本地也改掉，返回我的页立刻能看到新签名，不用等再拉一次 */
+                NSMutableDictionary *me = [[LGChatStore shared].people[STR(LGMeId())] mutableCopy] ?: [NSMutableDictionary dictionary];
+                for (NSString *key in @[@"name", @"avatar", @"signature"]) {
+                    if (STR(user[key]).length) { me[key] = user[key]; }
+                }
+                me[@"id"] = LGMeId() ?: @0;
+                [LGChatStore shared].people[STR(LGMeId())] = me;
+                [[LGChatStore shared] save];
+                [[NSNotificationCenter defaultCenter] postNotificationName:LGMeProfileChangedNote object:user];
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+            }
             LGToast(@"已保存");
             [weakSelf.navigationController popViewControllerAnimated:YES];
         });
@@ -22083,6 +22301,8 @@ static __weak CallViewController *gCurrentCall = nil;
             if (user) { [merged addEntriesFromDictionary:user]; }
             if (!merged[@"name"]) { merged[@"name"] = name; }
             [LGSession saveToken:[LGSession token] user:merged];
+            LGCacheMeProfile(merged);
+            [[NSNotificationCenter defaultCenter] postNotificationName:LGMeProfileChangedNote object:merged];
             [self_ markOnboarded];
             LGToast(@"资料已保存");
             [self_ closeWithCompleted:YES];
@@ -24428,6 +24648,22 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [addBtn addTarget:self action:@selector(addFriendTapped) forControlEvents:UIControlEventTouchUpInside];
     [_panel addSubview:addBtn];
 
+    if (self.uid == [LGMeId() integerValue]) {
+        addBtn.hidden = YES;
+    } else {
+        __weak typeof(self) weakFriendSelf = self;
+        LGResolveFriendState(self.uid, ^(BOOL isFriend) {
+            typeof(self) self_ = weakFriendSelf;
+            if (!self_) { return; }
+            UIButton *btn = [self_->_panel viewWithTag:9700];
+            if (!btn) { return; }
+            [btn setTitle:(isFriend ? @"发消息" : @"加好友") forState:UIControlStateNormal];
+            btn.tag = isFriend ? 9701 : 9700;
+            [btn removeTarget:self_ action:@selector(addFriendTapped) forControlEvents:UIControlEventTouchUpInside];
+            [btn addTarget:self_ action:(isFriend ? @selector(messageTapped) : @selector(addFriendTapped)) forControlEvents:UIControlEventTouchUpInside];
+        });
+    }
+
     _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _table.backgroundColor = [UIColor clearColor];
     _table.separatorStyle = UITableViewCellSeparatorStyleNone;
@@ -24508,6 +24744,15 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
             [self_->_table reloadData];
         });
     }];
+}
+
+- (void)messageTapped {
+    NSString *key = [NSString stringWithFormat:@"u:%ld", (long)self.uid];
+    ChatViewController *chat = [[ChatViewController alloc] initWithKey:key];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:chat];
+    nav.navigationBarHidden = YES;
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)addFriendTapped {
