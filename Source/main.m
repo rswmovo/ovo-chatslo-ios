@@ -8359,6 +8359,9 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
 @property (nonatomic, strong) UIView *recordHUD;
 @property (nonatomic, strong) UILabel *recordLabel;
 @property (nonatomic, assign) BOOL voiceCancelPending;
+@property (nonatomic, assign) BOOL mediaPickBusy;
+@property (nonatomic, assign) NSTimeInterval lastMediaSentAt;
+@property (nonatomic, copy) NSString *lastMediaKey;
 @property (nonatomic, strong) NSTimer *recordTimer;
 @property (nonatomic, copy) NSString *lastMediaSignature;
 @property (nonatomic, strong) UIButton *imageButton;
@@ -8642,12 +8645,22 @@ static void LGQuoteIndexRemember(NSDictionary *msg) {
     }
     if (!text.length) { return; }
     NSMutableDictionary *table = LGQuoteIndexTable();
+    NSDictionary *old = [table[mid] isKindOfClass:[NSDictionary class]] ? table[mid] : nil;
+    if (old && [STR(old[@"text"]) isEqualToString:text] && [STR(old[@"name"]) isEqualToString:(name ?: @"")]) { return; }
     table[mid] = @{@"name": name ?: @"", @"text": text};
-    if (table.count > 600) {
+    if (table.count > 800) {
         NSArray *keys = [table allKeys];
-        for (NSUInteger i = 0; i + 500 < keys.count; i++) { [table removeObjectForKey:keys[i]]; }
+        for (NSUInteger i = 0; i + 600 < keys.count; i++) { [table removeObjectForKey:keys[i]]; }
     }
-    [[NSUserDefaults standardUserDefaults] setObject:table forKey:@"lg.quote.idx"];
+    /* 别在滚动/重载时同步写几百条，攒一下后台写 */
+    static BOOL scheduled = NO;
+    if (scheduled) { return; }
+    scheduled = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        scheduled = NO;
+        NSDictionary *snapshot = [LGQuoteIndexTable() copy];
+        [[NSUserDefaults standardUserDefaults] setObject:snapshot forKey:@"lg.quote.idx"];
+    });
 }
 
 static NSDictionary *LGQuoteIndexLookup(NSString *mid) {
@@ -9384,6 +9397,7 @@ static void LGSeedPreviewData(void) {
 @property (nonatomic, copy) void (^onUnread)(NSInteger unread);
 @property (nonatomic, strong) NSArray *convList;
 @property (nonatomic, strong) NSArray *contactList;
+@property (nonatomic, copy) NSString *listSignature;
 @property (nonatomic, strong) NSArray *pendingList;
 @property (nonatomic, copy) NSString *keyword;
 @property (nonatomic, strong) NSArray *contactLetters;
@@ -9565,6 +9579,26 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [contacts sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [STR(a[@"name"]) localizedCompare:STR(b[@"name"])];
     }];
+    /* 内容没变就不整表重画，轮询一次就抖一下的问题在这 */
+    NSMutableString *sig = [NSMutableString string];
+    for (NSDictionary *c in self.convList) {
+        [sig appendFormat:@"%@|%@|%@|%@;", STR(c[@"key"]), c[@"lastTs"] ?: @0,
+         c[@"unread"] ?: @0, STR(c[@"lastText"]).hash ? @(STR(c[@"lastText"]).hash) : @0];
+    }
+    for (NSDictionary *u in contacts) {
+        [sig appendFormat:@"u%@:%lu:%lu;", STR(u[@"id"]), (unsigned long)STR(u[@"name"]).hash,
+         (unsigned long)STR(u[@"avatar"]).hash];
+    }
+    [sig appendFormat:@"r%lu", (unsigned long)store.requests.count];
+    for (NSDictionary *g in store.groups.allValues) {
+        [sig appendFormat:@"g%@:%lu:%lu;", STR(g[@"id"]), (unsigned long)STR(g[@"name"]).hash,
+         (unsigned long)STR(g[@"avatar"]).hash];
+    }
+    if (self.listSignature.length && [self.listSignature isEqualToString:sig]) {
+        self.pendingList = store.requests ?: @[];
+        return;
+    }
+    self.listSignature = sig;
     self.contactList = contacts;
     self.pendingList = store.requests ?: @[];
     [self rebuildContactGroups];
@@ -12229,6 +12263,13 @@ static void LGWarmupSocial(void) {
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
     [picker dismissViewControllerAnimated:YES completion:nil];
     if (!results.count) { return; }
+    /* 有的机型会把这个回调打两遍，重复的直接挡掉 */
+    if (self.mediaPickBusy) { return; }
+    self.mediaPickBusy = YES;
+    __weak typeof(self) weakBusy = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        weakBusy.mediaPickBusy = NO;
+    });
     __weak typeof(self) weakSelf = self;
     for (PHPickerResult *result in results) {
         NSItemProvider *provider = result.itemProvider;
@@ -12284,6 +12325,12 @@ static void LGWarmupSocial(void) {
                            signPoster.size.height, [[NSUUID UUID] UUIDString]];
     if (self.lastMediaSignature.length && [self.lastMediaSignature isEqualToString:signature]) { return; }
     self.lastMediaSignature = signature;
+    /* 同一张图 1.5 秒内只发一次 */
+    NSString *mediaKey = [NSString stringWithFormat:@"%p-%@", signPoster, kind];
+    NSTimeInterval nowTs = [NSDate date].timeIntervalSince1970;
+    if (self.lastMediaKey.length && [self.lastMediaKey isEqualToString:mediaKey] && nowTs - self.lastMediaSentAt < 1.5) { return; }
+    self.lastMediaKey = mediaKey;
+    self.lastMediaSentAt = nowTs;
     NSMutableDictionary *conv = [self conv];
     NSMutableDictionary *local = [NSMutableDictionary dictionary];
     NSString *uuid = [[NSUUID UUID] UUIDString];
@@ -12739,6 +12786,26 @@ static void LGWarmupSocial(void) {
     }];
 }
 
+- (void)resetComposerToText {
+    self.voiceMode = NO;
+    self.voiceBar.hidden = YES;
+    self.voiceBar.alpha = 1;
+    self.attachButton.hidden = NO;
+    self.stickerButton.hidden = NO;
+    self.imageButton.hidden = NO;
+    self.voiceToggleButton.hidden = NO;
+    self.input.hidden = NO;
+    self.input.alpha = 1;
+    self.sendButton.hidden = NO;
+    self.voiceToggleButton.backgroundColor = [UIColor clearColor];
+    self.voiceToggleButton.tintColor = M3Primary();
+    BOOL kb = self.keyboardOverlap > 1 || self.input.isFirstResponder;
+    self.keyboardButton.hidden = !kb;
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+    [self layoutChrome];
+}
+
 - (void)voiceCloseTapped {
     if (self.recordTimer) {
         [self.recordTimer invalidate];
@@ -12749,8 +12816,11 @@ static void LGWarmupSocial(void) {
         self.recordHUD.hidden = YES;
     }
     self.voiceCancelPending = NO;
-    self.voiceMode = NO;
-    [self applyVoiceModeUI];
+    [self resetComposerToText];
+    /* 再排一次，避免残留上一套输入栏 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self layoutChrome];
+    });
 }
 
 - (void)showRecordHUD {
