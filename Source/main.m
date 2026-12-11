@@ -408,11 +408,34 @@ static NSDictionary *LGQuoteDict(id raw) {
     if ([raw isKindOfClass:[NSString class]]) {
         NSString *text = [(NSString *)raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         if (!text.length) { return nil; }
-        NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
-        id obj = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-        if ([obj isKindOfClass:[NSDictionary class]]) { return obj; }
+        if ([text hasPrefix:@"{"]) {
+            NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+            id obj = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            if ([obj isKindOfClass:[NSDictionary class]]) { return obj; }
+        }
+        /* 也有服务端只存「名字：内容」这种纯文本，跟安卓一样拆开 */
+        NSRange cut = [text rangeOfString:@"："];
+        if (cut.location != NSNotFound && cut.location > 0 && cut.location < 24) {
+            return @{@"name": [text substringToIndex:cut.location],
+                     @"text": [text substringFromIndex:cut.location + 1]};
+        }
+        return @{@"text": text};
     }
     return nil;
+}
+
+
+/* 正文里的 #标签 变蓝加粗，输入和展示共用 */
+static NSAttributedString *LGAttributedTags(NSString *text, UIFont *font, UIColor *color) {
+    NSString *raw = text ?: @"";
+    NSMutableAttributedString *out = [[NSMutableAttributedString alloc] initWithString:raw
+        attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: color}];
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"#[^\\s#]+" options:0 error:nil];
+    for (NSTextCheckingResult *m in [re matchesInString:raw options:0 range:NSMakeRange(0, raw.length)]) {
+        [out addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithRed:0.31 green:0.49 blue:0.97 alpha:1] range:m.range];
+        [out addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:font.pointSize weight:UIFontWeightBold] range:m.range];
+    }
+    return out;
 }
 
 static NSString *STR(id obj) {
@@ -8058,15 +8081,13 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     self.countLabel.textAlignment = NSTextAlignmentRight;
     [card addSubview:self.countLabel];
 
-    self.tagField = FIELD(CGRectMake(16, 242, w - 32, 44), @"标签，用空格分开，如：日常 提问", NO);
 
     /* 帖子草稿：进入时恢复 */
     NSString *postDraft = [[NSUserDefaults standardUserDefaults] stringForKey:@"lg.draft.post"];
     if (postDraft.length) { self.textView.text = postDraft; }
-    [scroll addSubview:self.tagField];
-    [scroll addSubview:LBL(CGRectMake(20, 294, w - 40, 16), @"帖子只能带图片，最多 2 张", 11, UIFontWeightRegular, M3Variant())];
+    [scroll addSubview:LBL(CGRectMake(20, 246, w - 40, 16), @"正文里写 #标签 就会自动标蓝，帖子最多带 2 张图片", 11, UIFontWeightRegular, M3Variant())];
 
-    self.addImageButton = BTN(CGRectMake(16, 318, 108, 76), @"+ 加图片", self, @selector(addImageTapped));
+    self.addImageButton = BTN(CGRectMake(16, 270, 108, 76), @"+ 加图片", self, @selector(addImageTapped));
     self.addImageButton.backgroundColor = M3High();
     self.addImageButton.layer.cornerRadius = 14;
     self.addImageButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
@@ -8085,7 +8106,7 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
                   [[UIBarButtonItem alloc] initWithTitle:@"完成" style:UIBarButtonItemStyleDone target:self action:@selector(dismissKeyboard)]];
     [bar sizeToFit];
     self.textView.inputAccessoryView = bar;
-    self.tagField.inputAccessoryView = bar;
+
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardWillChange:)
                                                  name:UIKeyboardWillChangeFrameNotification object:nil];
@@ -8117,6 +8138,11 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
 }
 
 - (void)textViewDidChange:(UITextView *)textView {
+    if (textView == self.textView) {
+        NSRange keep = textView.selectedRange;
+        textView.attributedText = LGAttributedTags(textView.text, [UIFont systemFontOfSize:15], M3OnSurface());
+        textView.selectedRange = keep;
+    }
     self.placeholder.hidden = textView.text.length > 0;
     NSUInteger count = textView.text.length;
     self.countLabel.text = [NSString stringWithFormat:@"%lu / 2000", (unsigned long)count];
@@ -8184,7 +8210,7 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         self.addImageButton.hidden = YES;
     } else {
         self.addImageButton.hidden = NO;
-        self.addImageButton.frame = CGRectMake(x, 318, 108, 76);
+        self.addImageButton.frame = CGRectMake(x, 270, 108, 76);
         [self.scroll bringSubviewToFront:self.addImageButton];
     }
     (void)w;
@@ -8210,11 +8236,12 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     if (!text.length) { LGToast(@"写点内容再发"); return; }
     if (text.length > 2000) { LGToast(@"超过 2000 字，删一点"); return; }
     if (self.uploading) { LGToast(@"图片还在上传"); return; }
+    /* 标签直接从正文里的 #话题 提取，不再单独填 */
     NSMutableArray *tags = [NSMutableArray array];
-    NSString *tagText = self.tagField.text ?: @"";
-    for (NSString *raw in [tagText componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" ,，#"]]) {
-        NSString *t = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (t.length) { [tags addObject:t]; }
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"#([^\\s#]+)" options:0 error:nil];
+    for (NSTextCheckingResult *m in [re matchesInString:text options:0 range:NSMakeRange(0, text.length)]) {
+        NSString *t = [text substringWithRange:[m rangeAtIndex:1]];
+        if (t.length && ![tags containsObject:t]) { [tags addObject:t]; }
         if (tags.count >= 5) { break; }
     }
     self.publishButton.enabled = NO;
@@ -13437,6 +13464,8 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         UILabel *ql = cell.quoteLabel ?: (UILabel *)[cell.quoteView viewWithTag:8801];
         NSString *qname = preQuoteName;
         NSString *qtext = preQuoteText;
+        if (!qtext.length) { qtext = STR(quote[@"quote_text"]); }
+        if (!qtext.length) { qtext = STR(quote[@"qt"]); }
         if (!qtext.length) {
             /* 再兜一层：正文、内容字段、被引用消息本体都试一遍 */
             qtext = STR(quote[@"content"]);
@@ -16589,6 +16618,11 @@ static void LGGroupPrefetch(NSInteger gid) {
 }
 
 - (void)textViewDidChange:(UITextView *)textView {
+    if (textView == self.contentView) {
+        NSRange keep = textView.selectedRange;
+        textView.attributedText = LGAttributedTags(textView.text, [UIFont systemFontOfSize:14], M3OnSurface());
+        textView.selectedRange = keep;
+    }
     self.captionPlaceholder.hidden = textView.text.length > 0;
     NSUInteger count = textView.text.length;
     self.captionCount.text = [NSString stringWithFormat:@"%lu / 200", (unsigned long)count];
@@ -19522,7 +19556,9 @@ static NSString *LGChatMediaDir(void) {
     time.textAlignment = NSTextAlignmentRight;
     [card addSubview:time];
 
-    UILabel *text = LBL(CGRectZero, STR(moment[@"content"]), 14, UIFontWeightRegular, M3OnSurface());
+    UILabel *text = LBL(CGRectZero, @"", 14, UIFontWeightRegular, M3OnSurface());
+    text.numberOfLines = 0;
+    text.attributedText = LGAttributedTags(STR(moment[@"content"]), [UIFont systemFontOfSize:14], M3OnSurface());
     text.numberOfLines = 0;
     text.tag = 103;
     [card addSubview:text];
