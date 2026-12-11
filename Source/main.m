@@ -12704,7 +12704,6 @@ static void LGWarmupSocial(void) {
 - (void)sendCard:(NSDictionary *)card {
     /* 已经在某个会话里，直接发到这里，不再问发给谁 */
     if (!card) { return; }
-    if (self.selfGroupMuted) { LGToast(@"群已开启全局禁言，暂时不能发言"); return; }
     [self sendContent:[NSString stringWithFormat:@"[名片] %@", STR(card[@"name"])]
                  type:@"card"
                 extra:@{@"card": card}];
@@ -13427,13 +13426,13 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         UIView *cBtn = [cell.contentView viewWithTag:8853];
         UILabel *cBtnText = (UILabel *)[cell.contentView viewWithTag:8854];
         cName.hidden = NO; cTag.hidden = NO; cDesc.hidden = NO; cBtn.hidden = NO; cBtnText.hidden = NO;
-        cName.frame = CGRectMake(x + 14, bubbleY + 12 + quoteH, innerW - 48, 24);
+        cName.frame = CGRectMake(x + 66, bubbleY + 13 + quoteH, innerW - 70, 22);
         cName.text = cardName;
-        cTag.frame = CGRectMake(x + 14, bubbleY + 36 + quoteH, innerW - 48, 16);
+        cTag.frame = CGRectMake(x + 66, bubbleY + 35 + quoteH, innerW - 70, 16);
         cTag.text = groupCard ? @"群名片" : @"个人名片";
-        cDesc.frame = CGRectMake(x + 14, bubbleY + 56 + quoteH, innerW, 34);
+        cDesc.frame = CGRectMake(x + 14, bubbleY + 58 + quoteH, innerW, 32);
         cDesc.text = cardDesc;
-        cBtn.frame = CGRectMake(x + 14, bubbleY + 104 + quoteH, innerW, 34);
+        cBtn.frame = CGRectMake(x + 14, bubbleY + 100 + quoteH, innerW, 34);
         cBtnText.frame = cBtn.frame;
         [(UILabel *)cBtnText setText:(groupCard ? @"查看群资料" : @"查看资料")];
         [cell.contentView bringSubviewToFront:cName];
@@ -13445,7 +13444,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         CGFloat cAv = 40;
         cell.cardAvatar.hidden = NO;
         cell.cardInitial.hidden = NO;
-        cell.cardAvatar.frame = CGRectMake(x + bubbleWidth - 14 - cAv, bubbleY + 12 + quoteH, cAv, cAv);
+        cell.cardAvatar.frame = CGRectMake(x + 14, bubbleY + 13 + quoteH, cAv, cAv);
         cell.cardAvatar.layer.cornerRadius = groupCard ? 12 : cAv / 2;
         cell.cardAvatar.layer.cornerCurve = kCACornerCurveContinuous;
         cell.cardInitial.frame = cell.cardAvatar.frame;
@@ -25147,14 +25146,15 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         [LGMedia imageFor:av completion:^(UIImage *image) { if (image) { weakAvatar.image = image; } }];
     }
 
-    UILabel *name = LBL(CGRectMake(66, 12, cell.bounds.size.width - 66 - 62, 20), STR(item[@"name"]), 15, UIFontWeightSemibold, M3OnSurface());
+    CGFloat rowWidth = tableView.bounds.size.width - 40;
+    UILabel *name = LBL(CGRectMake(66, 12, rowWidth - 66 - 52, 20), STR(item[@"name"]), 15, UIFontWeightSemibold, M3OnSurface());
     [cell.contentView addSubview:name];
     NSString *sub = group ? STR(item[@"desc"]) : STR(item[@"handle"]);
-    UILabel *subLabel = LBL(CGRectMake(66, 33, cell.bounds.size.width - 66 - 62, 18), sub, 12, UIFontWeightRegular, M3Variant());
+    UILabel *subLabel = LBL(CGRectMake(66, 34, rowWidth - 66 - 52, 18), sub, 12, UIFontWeightRegular, M3Variant());
     [cell.contentView addSubview:subLabel];
 
     UIButton *send = [UIButton buttonWithType:UIButtonTypeSystem];
-    send.frame = CGRectMake(cell.bounds.size.width - 52, (h - 34) / 2, 34, 34);
+    send.frame = CGRectMake(rowWidth - 46, (h - 34) / 2, 34, 34);
     [send setImage:LGIconImage(@"paperplane.fill", 19) forState:UIControlStateNormal];
     send.tintColor = [UIColor systemBlueColor];
     send.userInteractionEnabled = NO;
@@ -25172,9 +25172,9 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     card[@"avatar"] = STR(item[@"avatar"]);
     card[@"desc"] = STR(item[@"desc"]);
     void (^pick)(NSDictionary *) = self.onPick;
-    [self dismissViewControllerAnimated:YES completion:^{
-        if (pick) { pick(card); }
-    }];
+    /* 先发再关，避免关闭动画期间会话状态断掉 */
+    if (pick) { pick(card); }
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 @end
