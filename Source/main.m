@@ -5839,36 +5839,76 @@ static NSString *LGContentWithoutTags(NSString *content) {
 @interface LGQRCodeViewController : UIViewController
 @property (nonatomic, copy) NSString *payload;
 @property (nonatomic, copy) NSString *titleText;
+@property (nonatomic, strong) UIImageView *qrView;
+@property (nonatomic, strong) UILabel *payloadLabel;
 @end
-
 @implementation LGQRCodeViewController
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:YES animated:NO];
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = self.titleText.length ? self.titleText : @"二维码";
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(24, 120, w - 48, w - 48)];
+
+    UIView *head = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 88)];
+    head.backgroundColor = M3Surface();
+    [self.view addSubview:head];
+    UILabel *title = LBL(CGRectMake(0, 48, w, 26), self.titleText.length ? self.titleText : @"二维码",
+                         18, UIFontWeightSemibold, M3OnSurface());
+    title.textAlignment = NSTextAlignmentCenter;
+    [head addSubview:title];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(w - 84, 44, 68, 34);
+    [close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+    [close setTitle:@" 关闭" forState:UIControlStateNormal];
+    close.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [close setTitleColor:M3Primary() forState:UIControlStateNormal];
+    close.tintColor = M3Primary();
+    close.backgroundColor = M3Container();
+    close.layer.cornerRadius = 17;
+    close.layer.cornerCurve = kCACornerCurveContinuous;
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [head addSubview:close];
+
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(24, 112, w - 48, w - 48)];
     card.backgroundColor = [UIColor whiteColor];
     card.layer.cornerRadius = 20;
     card.layer.cornerCurve = kCACornerCurveContinuous;
     [self.view addSubview:card];
-    UIImageView *qr = [[UIImageView alloc] initWithFrame:CGRectInset(card.bounds, 18, 18)];
-    qr.contentMode = UIViewContentModeScaleAspectFit;
-    [card addSubview:qr];
+    self.qrView = [[UIImageView alloc] initWithFrame:CGRectInset(card.bounds, 18, 18)];
+    self.qrView.contentMode = UIViewContentModeScaleAspectFit;
+    [card addSubview:self.qrView];
+
+    self.payloadLabel = LBL(CGRectMake(24, CGRectGetMaxY(card.frame) + 18, w - 48, 40),
+                            self.payload ?: @"", 11.5, UIFontWeightRegular, M3Variant());
+    self.payloadLabel.numberOfLines = 0;
+    self.payloadLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:self.payloadLabel];
+
+    [self reloadQR];
+}
+
+- (void)closeTapped {
+    UINavigationController *nav = self.navigationController;
+    if (nav && nav.viewControllers.count > 1) { [nav popViewControllerAnimated:YES]; return; }
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)reloadQR {
+    self.payloadLabel.text = self.payload ?: @"";
     CIFilter *filter = [CIFilter filterWithName:@"CIQRCodeGenerator"];
-    [filter setValue:[self.payload dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
+    [filter setValue:[(self.payload ?: @"") dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
     [filter setValue:@"H" forKey:@"inputCorrectionLevel"];
     CIImage *output = filter.outputImage;
     if (output) {
         CGAffineTransform scale = CGAffineTransformMakeScale(10, 10);
-        qr.image = [UIImage imageWithCIImage:[output imageByApplyingTransform:scale]];
+        self.qrView.image = [UIImage imageWithCIImage:[output imageByApplyingTransform:scale]];
     }
-    UILabel *tip = LBL(CGRectMake(24, CGRectGetMaxY(card.frame) + 20, w - 48, 50),
-                       self.payload, 12, UIFontWeightRegular, M3Variant());
-    tip.numberOfLines = 0;
-    tip.textAlignment = NSTextAlignmentCenter;
-    [self.view addSubview:tip];
 }
 
 @end
@@ -5891,6 +5931,17 @@ static NSString *LGContentWithoutTags(NSString *content) {
     self.payload = [NSString stringWithFormat:@"ovo-chatslo://group?gid=%ld", (long)self.gid];
     self.titleText = @"群二维码";
     [super viewDidLoad];
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:[NSString stringWithFormat:@"/group_info?gid=%ld", (long)self.gid] completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        NSDictionary *group = [json[@"group"] isKindOfClass:[NSDictionary class]] ? json[@"group"] : nil;
+        NSString *link = STR(group[@"join_link"]);
+        if (link.length) {
+            self_.payload = link;
+            [self_ reloadQR];
+        }
+    }];
 }
 @end
 
@@ -7798,9 +7849,9 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     CGFloat indent = nested ? 64 : 92;
     CGFloat textH = LGForumTextH([self displayTextForReply:reply], w - indent, [UIFont systemFontOfSize:13], 0);
     CGFloat extra = ([row[@"count"] integerValue] > 0) ? 26 : 0;
-    CGFloat audioH = LGForumReplyAudioURL(reply).length ? 40 : 0;
-    /* 42 是名字/时间区，底部再留 18，语音条 32 + 间距 8，全部算进去 */
-    return 42 + textH + audioH + extra + 22;
+    CGFloat audioH = LGForumReplyAudioURL(reply).length ? 38 : 0;
+    /* 42 名字区 + 正文 + 语音条 + 操作行 24 + 回复行 + 底部 10 */
+    return 42 + textH + audioH + 24 + extra + 12;
 }
 
 - (CGFloat)postHeightForWidth:(CGFloat)w {
@@ -7913,8 +7964,11 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         if (dur <= 0) { dur = [reply[@"audio_duration"] doubleValue]; }
         if (dur <= 0) { dur = [reply[@"duration"] doubleValue]; }
         UIButton *voice = [UIButton buttonWithType:UIButtonTypeSystem];
-        NSString *title = dur > 0 ? [NSString stringWithFormat:@"▶  语音 %.0f″", dur] : @"▶  语音";
-        voice.frame = CGRectMake(textX, 42 + textH + 4, 132, 32);
+        double secsD = dur > 0 ? ceil(dur) : 0;
+        if (secsD < 1) { secsD = 1; }
+        NSString *title = dur > 0 ? [NSString stringWithFormat:@"▶  语音 %.0f″", secsD] : @"▶  语音";
+        CGFloat voiceW = MIN(textW, MAX(96, 76 + secsD * 3.2));
+        voice.frame = CGRectMake(textX, 42 + textH + 4, voiceW, 32);
         voice.backgroundColor = M3High();
         voice.layer.cornerRadius = 16;
         voice.layer.cornerCurve = kCACornerCurveContinuous;
@@ -7927,8 +7981,9 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     }
 
     BOOL liked = [reply[@"liked"] boolValue];
+    CGFloat actionY = 42 + textH + (audioURL.length ? 38 : 0) + 2;
     UIButton *like = [UIButton buttonWithType:UIButtonTypeSystem];
-    like.frame = CGRectMake(textX - 6, 42 + textH + 2, 70, 24);
+    like.frame = CGRectMake(textX - 6, actionY, 70, 24);
     like.tag = [reply[@"id"] integerValue];
     like.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
     [like setImage:[UIImage systemImageNamed:(liked ? @"heart.fill" : @"heart")] forState:UIControlStateNormal];
@@ -7939,7 +7994,7 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     [cell.contentView addSubview:like];
 
     UIButton *replyBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    replyBtn.frame = CGRectMake(textX + 64, 42 + textH + 2, 60, 24);
+    replyBtn.frame = CGRectMake(textX + 64, actionY, 60, 24);
     replyBtn.tag = [reply[@"id"] integerValue];
     replyBtn.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
     [replyBtn setTitle:@"回复" forState:UIControlStateNormal];
@@ -7951,7 +8006,7 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         NSInteger pid = [reply[@"id"] integerValue];
         BOOL open = [self.expanded containsObject:@(pid)];
         UIButton *toggle = [UIButton buttonWithType:UIButtonTypeSystem];
-        toggle.frame = CGRectMake(textX - 6, 42 + textH + 26, 160, 22);
+        toggle.frame = CGRectMake(textX - 6, actionY + 24, 160, 22);
         toggle.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
         NSString *title = open ? @"收起回复  ⌃" : [NSString stringWithFormat:@"共 %ld 条回复  ⌄", (long)kids];
         [toggle setTitle:title forState:UIControlStateNormal];
@@ -7961,7 +8016,8 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         [cell.contentView addSubview:toggle];
     }
 
-    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(textX, 60 + textH + 24, w - textX - 16, 0.5)];
+    CGFloat contentBottom = actionY + 24 + (kids > 0 && !nested ? 22 : 0) + 6;
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(textX, contentBottom, w - textX - 16, 0.5)];
     line.backgroundColor = [M3Variant() colorWithAlphaComponent:0.18];
     [cell.contentView addSubview:line];
     return cell;
@@ -8183,8 +8239,10 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
         if (!url.length) { LGToast(@"语音上传失败"); return; }
-        NSMutableDictionary *body = [@{@"pid": self_.post[@"id"] ?: @0, @"text": @""} mutableCopy];
-        body[@"audio"] = @{@"url": url, @"duration": @(seconds)};
+        NSString *typed = [[self_.inputField.text ?: @"" stringByTrimmingCharactersInSet:
+                            [NSCharacterSet whitespaceAndNewlineCharacterSet]] copy];
+        NSMutableDictionary *body = [@{@"pid": self_.post[@"id"] ?: @0, @"text": typed ?: @""} mutableCopy];
+        body[@"audio"] = @{@"url": url, @"duration": @(ceil(MAX(1.0, seconds)))};
         if (self_.replyParent > 0) { body[@"parent"] = @(self_.replyParent); }
         self_.sendButton.enabled = NO;
         [LGAPI post:@"/forum_reply" body:body completion:^(NSDictionary *json, NSError *error) {
@@ -8199,13 +8257,15 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
             self2.replyParent = 0;
             self2.replyToName = @"";
             self2.replyTargetLabel.text = @"";
+            self2.inputField.text = @"";
             self2.inputField.placeholder = @"写评论…";
             NSDictionary *fresh = [json[@"reply"] isKindOfClass:[NSDictionary class]] ? json[@"reply"] : nil;
             if (fresh) {
                 NSMutableDictionary *fixed = [fresh mutableCopy];
                 if (![fixed[@"audio"] isKindOfClass:[NSDictionary class]]) {
-                    fixed[@"audio"] = @{@"url": url, @"duration": @(seconds)};
+                    fixed[@"audio"] = @{@"url": url, @"duration": @(ceil(MAX(1.0, seconds)))};
                 }
+                if (!STR(fixed[@"text"]).length && typed.length) { fixed[@"text"] = typed; }
                 fresh = fixed;
                 [self2.replies addObject:fresh];
                 [self2 rebuildRows];
