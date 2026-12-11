@@ -9324,10 +9324,10 @@ static dispatch_queue_t LGSaveQueue(void) {
 
 - (NSArray *)sortedConversations {
     NSMutableArray *list = [[self.conversations allValues] mutableCopy];
-    /* 14514 是跨年专用群，只在跨年页半屏里出现，不进普通聊天列表 */
+    /* 114514 是跨年专用群，只在跨年页半屏里出现，不进普通聊天列表 */
     for (NSInteger i = (NSInteger)list.count - 1; i >= 0; i--) {
         NSString *key = STR(list[i][@"key"]);
-        if ([key isEqualToString:@"g:14514"]) { [list removeObjectAtIndex:i]; }
+        if ([key isEqualToString:@"g:114514"]) { [list removeObjectAtIndex:i]; }
     }
     [list sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         BOOL pa = [a[@"pinned"] boolValue], pb = [b[@"pinned"] boolValue];
@@ -13510,7 +13510,7 @@ static void LGWarmupSocial(void) {
     UIAlertController *list = [UIAlertController alertControllerWithTitle:@"选群名片" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
     for (NSDictionary *g in groups) {
-        if ([STR(g[@"id"]) integerValue] == 14514) { continue; }
+        if ([STR(g[@"id"]) integerValue] == 114514) { continue; }
         NSString *name = STR(g[@"name"]);
         if (!name.length) { continue; }
         [list addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -25942,7 +25942,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     NSMutableArray *groupList = [NSMutableArray array];
     for (NSDictionary *g in [LGChatStore shared].groups.allValues) {
         NSInteger gid = [STR(g[@"id"]) integerValue];
-        if (gid <= 0 || gid == 14514) { continue; }
+        if (gid <= 0 || gid == 114514) { continue; }
         NSString *name = STR(g[@"name"]);
         if (!name.length) { name = @"群聊"; }
         NSInteger count = [g[@"member_count"] integerValue] ?: [g[@"members"] integerValue];
@@ -26210,7 +26210,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         [collapse addTarget:self action:@selector(collapseTapped) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:collapse];
 
-        UILabel *title = LBL(CGRectMake(56, 10, frame.size.width - 220, 32), @"2027 跨年群 · 14514", 14, UIFontWeightSemibold, [UIColor whiteColor]);
+        UILabel *title = LBL(CGRectMake(56, 10, frame.size.width - 220, 32), @"2027 跨年群 · 114514", 14, UIFontWeightSemibold, [UIColor whiteColor]);
         title.textAlignment = NSTextAlignmentCenter;
         title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         [self addSubview:title];
@@ -26282,7 +26282,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 
 - (void)pullFromServer {
     __weak typeof(self) weakSelf = self;
-    [LGAPI get:@"/history?gid=14514&limit=400" completion:^(NSDictionary *json, NSError *error) {
+    [LGAPI get:@"/history?gid=114514&limit=400" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_ || error || ![json isKindOfClass:[NSDictionary class]]) { return; }
         NSArray *list = [json[@"messages"] isKindOfClass:[NSArray class]] ? json[@"messages"] : nil;
@@ -26294,7 +26294,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 }
 
 - (void)reloadFromStore {
-    NSMutableDictionary *conv = [[LGChatStore shared] convForKey:@"g:14514" create:NO];
+    NSMutableDictionary *conv = [[LGChatStore shared] convForKey:@"g:114514" create:NO];
     NSArray *raw = conv[@"messages"] ?: @[];
     NSMutableArray *list = [NSMutableArray array];
     for (NSDictionary *m in raw) {
@@ -26396,7 +26396,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [self.table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:self.messages.count - 1 inSection:0]
                       atScrollPosition:UITableViewScrollPositionBottom animated:YES];
     __weak typeof(self) weakSelf = self;
-    [LGAPI post:@"/send" body:@{@"gid": @14514, @"type": @"text", @"content": text} completion:^(NSDictionary *json, NSError *error) {
+    [LGAPI post:@"/send" body:@{@"gid": @114514, @"type": @"text", @"content": text} completion:^(NSDictionary *json, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) self_ = weakSelf;
             if (!self_) { return; }
