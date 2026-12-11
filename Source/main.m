@@ -11550,7 +11550,37 @@ static void LGWarmupSocial(void) {
     if (totalCount > 0) {
         [windowed addObjectsFromArray:[tagged subarrayWithRange:NSMakeRange(start, totalCount - start)]];
     }
-    self.messages = [self e2eDecoded:windowed];
+    /* 先把引用解析成 _qname/_qtext，渲染时直接用，避免各处兜底逻辑不一致 */
+    NSMutableDictionary *byId = [NSMutableDictionary dictionary];
+    for (NSDictionary *m in tagged) {
+        NSString *mid = STR(m[@"id"]);
+        if (mid.length) { byId[mid] = m; }
+    }
+    NSMutableArray *resolved = [NSMutableArray arrayWithCapacity:windowed.count];
+    for (NSDictionary *m in windowed) {
+        NSDictionary *q = LGQuoteDict(m[@"quote"]);
+        if (!q) { [resolved addObject:m]; continue; }
+        NSMutableDictionary *cp = [m mutableCopy];
+        NSString *qid = STR(q[@"id"]);
+        NSString *qname = STR(q[@"name"]);
+        if (!qname.length) { qname = STR(q[@"from_name"]); }
+        NSString *qtext = STR(q[@"text"]);
+        if (!qtext.length) { qtext = STR(q[@"content"]); }
+        if (!qtext.length) { qtext = STR(q[@"quote_text"]); }
+        NSDictionary *srcMsg = qid.length ? byId[qid] : nil;
+        if (!qtext.length && srcMsg) { qtext = LGPreviewText(srcMsg); }
+        if (!qname.length && srcMsg) { qname = STR(srcMsg[@"from_name"]); }
+        if (!qtext.length || !qname.length) {
+            NSDictionary *idx = LGQuoteIndexLookup(qid);
+            if (!qtext.length) { qtext = STR(idx[@"text"]); }
+            if (!qname.length) { qname = STR(idx[@"name"]); }
+        }
+        if (!qtext.length) { qtext = @"引用的消息"; }
+        cp[@"_qname"] = qname ?: @"";
+        cp[@"_qtext"] = qtext;
+        [resolved addObject:cp];
+    }
+    self.messages = [self e2eDecoded:resolved];
     for (NSDictionary *m in self.messages) { LGQuoteIndexRemember(m); }
     [self.table reloadData];
     NSMutableArray *avatarURLs = [NSMutableArray array];
@@ -11931,10 +11961,10 @@ static void LGWarmupSocial(void) {
         [actions addObject:@"转发"];
         [actions addObject:@"删除本条"];
         [actions addObject:@"多选删除"];
-        if (mine && [type isEqualToString:@"text"] && !STR(message[@"pending"]).length) {
-            if (age <= 86400) { [actions addObject:@"修改"]; }
-            if (age <= 120) { [actions addObject:@"撤回"]; }
-        } else if (mine && age <= 120) { [actions addObject:@"撤回"]; }
+        if (mine && [type isEqualToString:@"text"] && !STR(message[@"pending"]).length && age <= 86400) {
+            [actions addObject:@"修改"];
+        }
+        if (mine && ![message[@"pending"] boolValue]) { [actions addObject:@"撤回"]; }
     }
     if (!actions.count) { return; }
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -12279,7 +12309,8 @@ static void LGWarmupSocial(void) {
         if (!self_ || error) { return; }
         NSDictionary *user = [json[@"user"] isKindOfClass:[NSDictionary class]] ? json[@"user"] : nil;
         if (!user) { return; }
-        BOOL online = [user[@"online"] boolValue];
+        NSDictionary *cached = [LGChatStore shared].people[[NSString stringWithFormat:@"%ld", (long)self_.peerUid]];
+        BOOL online = [user[@"online"] boolValue] || [cached[@"online"] boolValue];
         self_.peerStatus.text = online ? @"● 在线" : @"○ 离线";
         self_.peerStatus.textColor = online ? [UIColor colorWithRed:0.09 green:0.64 blue:0.32 alpha:1.0] : M3Variant();
     }];
@@ -13428,8 +13459,10 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     CGFloat bubbleY = top;
 
     /* 引用内容长、正文短时，气泡跟着引用拉长，别把引用截成一截 */
-    NSString *preQuoteName = STR(quote[@"name"]);
-    NSString *preQuoteText = STR(quote[@"text"]);
+    NSString *preQuoteName = STR(message[@"_qname"]);
+    NSString *preQuoteText = STR(message[@"_qtext"]);
+    if (!preQuoteName.length) { preQuoteName = STR(quote[@"name"]); }
+    if (!preQuoteText.length) { preQuoteText = STR(quote[@"text"]); }
     BOOL quoteCanWiden = (!type.length || [type isEqualToString:@"text"]);
     if (quote && (!preQuoteText.length || !preQuoteName.length)) {
         NSString *qid = STR(quote[@"id"]);
@@ -24789,7 +24822,8 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     _panel.backgroundColor = M3Surface();
     _panel.layer.cornerRadius = 26;
     _panel.layer.cornerCurve = kCACornerCurveContinuous;
-    _panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    _panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
+                                 kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     [self.view addSubview:_panel];
 
     _avatar = [[UIImageView alloc] initWithFrame:CGRectZero];
@@ -24805,11 +24839,14 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     }
 
     _name = LBL(CGRectZero, self.fallbackName.length ? self.fallbackName : @"用户", 18, UIFontWeightBold, M3OnSurface());
+    _name.textAlignment = NSTextAlignmentCenter;
     [_panel addSubview:_name];
     _sign = LBL(CGRectZero, @"暂无简介", 12, UIFontWeightRegular, M3Variant());
     _sign.numberOfLines = 2;
+    _sign.textAlignment = NSTextAlignmentCenter;
     [_panel addSubview:_sign];
     _uidLabel = LBL(CGRectZero, [NSString stringWithFormat:@"UID %ld", (long)self.uid], 11, UIFontWeightRegular, [M3Variant() colorWithAlphaComponent:0.8]);
+    _uidLabel.textAlignment = NSTextAlignmentCenter;
     [_panel addSubview:_uidLabel];
 
     UIButton *addBtn = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -24861,17 +24898,20 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [super viewWillLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
     CGFloat h = self.view.bounds.size.height;
-    CGFloat panelH = MIN(520, h * 0.7);
-    _panel.frame = CGRectMake(0, h - panelH, w, panelH);
-    _avatar.frame = CGRectMake(24, 22, 60, 60);
-    _name.frame = CGRectMake(98, 24, w - 210, 22);
-    _sign.frame = CGRectMake(98, 46, w - 140, 30);
-    _uidLabel.frame = CGRectMake(98, 76, w - 140, 16);
+    CGFloat pw = MIN(340, w - 40);
+    CGFloat ph = MIN(520, h * 0.66);
+    _panel.frame = CGRectMake((w - pw) / 2, MAX(72, h * 0.14), pw, ph);
+    CGFloat pad = 20;
+    _avatar.frame = CGRectMake((pw - 76) / 2, 26, 76, 76);
+    _avatar.layer.cornerRadius = 38;
+    _name.frame = CGRectMake(pad, 112, pw - pad * 2, 24);
+    _sign.frame = CGRectMake(pad, 140, pw - pad * 2, 34);
+    _uidLabel.frame = CGRectMake(pad, 178, pw - pad * 2, 16);
     UIButton *addBtn = (UIButton *)[_panel viewWithTag:9700];
-    addBtn.frame = CGRectMake(w - 104, 32, 80, 32);
-    CGFloat listTop = 104;
-    _table.frame = CGRectMake(0, listTop, w, panelH - listTop - 20);
-    _empty.frame = CGRectMake(0, listTop + 30, w, 20);
+    addBtn.frame = CGRectMake((pw - 128) / 2, 202, 128, 34);
+    CGFloat listTop = 248;
+    _table.frame = CGRectMake(0, listTop, pw, MAX(60, ph - listTop - 16));
+    _empty.frame = CGRectMake(0, listTop + 24, pw, 20);
 }
 
 - (void)loadProfile {
@@ -24954,6 +24994,8 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         cell.backgroundColor = [UIColor clearColor];
         cell.textLabel.textColor = M3OnSurface();
         cell.detailTextLabel.textColor = M3Variant();
+        cell.textLabel.textAlignment = NSTextAlignmentCenter;
+        cell.detailTextLabel.textAlignment = NSTextAlignmentCenter;
     }
     NSDictionary *m = _posts[indexPath.row];
     NSString *text = STR(m[@"content"]);
