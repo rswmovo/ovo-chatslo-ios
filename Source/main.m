@@ -15616,14 +15616,22 @@ static void LGGroupPrefetch(NSInteger gid) {
     /* 2. 群公告 */
     NSString *notice = STR(self.group[@"notice"]);
     if (!notice.length) { notice = @"还没有群公告"; }
-    UIView *noticeCard = [self cardWithFrame:CGRectMake(pad, y, cw, 92)];
+    /* 公告按内容撑高，长公告也要完整显示，不截成两行 */
+    UIFont *noticeFont = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    CGFloat noticeW = cw - 32;
+    CGFloat noticeH = ceil([notice boundingRectWithSize:CGSizeMake(noticeW, CGFLOAT_MAX)
+                                                options:NSStringDrawingUsesLineFragmentOrigin
+                                             attributes:@{NSFontAttributeName: noticeFont}
+                                                context:nil].size.height);
+    CGFloat noticeCardH = 40 + noticeH + 12;
+    UIView *noticeCard = [self cardWithFrame:CGRectMake(pad, y, cw, noticeCardH)];
     [self.scroll addSubview:noticeCard];
     UILabel *bell = LBL(CGRectMake(14, 14, 22, 18), @"📢", 13, UIFontWeightRegular, M3OnSurface());
     [noticeCard addSubview:bell];
     UILabel *noticeTitle = LBL(CGRectMake(40, 14, cw - 60, 18), @"群公告", 13.5, UIFontWeightSemibold, M3OnSurface());
     [noticeCard addSubview:noticeTitle];
-    UILabel *noticeText = LBL(CGRectMake(16, 40, cw - 100, 40), notice, 13, UIFontWeightRegular, M3Variant());
-    noticeText.numberOfLines = 2;
+    UILabel *noticeText = LBL(CGRectMake(16, 40, noticeW, noticeH), notice, 13, UIFontWeightRegular, M3Variant());
+    noticeText.numberOfLines = 0;
     [noticeCard addSubview:noticeText];
     if ([self canManage]) {
         UIButton *edit = BTN(CGRectMake(cw - 62, 8, 54, 28), @"编辑", self, @selector(editNoticeTapped));
@@ -15632,7 +15640,7 @@ static void LGGroupPrefetch(NSInteger gid) {
         edit.tag = 9602;
         [noticeCard addSubview:edit];
     }
-    y += 92 + 12;
+    y += noticeCardH + 12;
 
     /* 4. 群成员网格 */
     NSArray *members = [self members];
@@ -25564,20 +25572,26 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 @implementation LGSimpleVideoViewController {
     AVPlayer *_player;
     AVPlayerLayer *_layer;
+    UILabel *_status;
+    BOOL _ready;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
-    if (!self.videoURL) { return; }
-    NSURL *playURL = [NSURL URLWithString:LGShareURL(self.videoURL.absoluteString)];
-    if (!playURL) { playURL = self.videoURL; }
-    _player = [AVPlayer playerWithURL:playURL];
+
+    _status = LBL(CGRectMake(30, 0, self.view.bounds.size.width - 60, 24), @"视频下载中…", 14, UIFontWeightRegular,
+                  [[UIColor whiteColor] colorWithAlphaComponent:0.75]);
+    _status.textAlignment = NSTextAlignmentCenter;
+    _status.center = CGPointMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2);
+    _status.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [self.view addSubview:_status];
+
+    _player = [AVPlayer playerWithPlayerItem:nil];
     _layer = [AVPlayerLayer playerLayerWithPlayer:_player];
     _layer.frame = self.view.bounds;
     _layer.videoGravity = AVLayerVideoGravityResizeAspect;
     [self.view.layer addSublayer:_layer];
-    [_player play];
 
     UIButton *close = BTN(CGRectMake(16, 48, 40, 40), @"", self, @selector(closeSelf));
     [close setImage:LGIconImage(@"xmark", 18) forState:UIControlStateNormal];
@@ -25585,6 +25599,29 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     close.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.15];
     close.layer.cornerRadius = 20;
     [self.view addSubview:close];
+
+    [self download];
+}
+
+- (void)download {
+    NSString *url = self.videoURL.absoluteString;
+    if (!url.length) { _status.text = @"这条帖子没有视频地址"; return; }
+    __weak typeof(self) weakSelf = self;
+    [LGMedia videoFor:url progress:^(double value) {
+        typeof(self) self_ = weakSelf;
+        if (self_) { self_->_status.text = [NSString stringWithFormat:@"视频下载中 %.0f%%", value * 100]; }
+    } completion:^(NSString *path, NSString *errorText) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (!path.length) {
+            self_->_status.text = [NSString stringWithFormat:@"视频下载失败：%@", errorText.length ? errorText : @"未知错误"];
+            return;
+        }
+        self_->_status.hidden = YES;
+        AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
+        [self_->_player replaceCurrentItemWithPlayerItem:item];
+        [self_->_player play];
+    }];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -25597,6 +25634,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
+
 @end
 
 #pragma mark - 2027 跨年
@@ -25606,7 +25644,11 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     UIView *_dayBox, *_hourBox, *_minBox, *_secBox;
     NSArray *_capLabels;
     UIButton *_back, *_sendBtn;
-    NSTimer *_tick, *_poll;
+    UIView *_syncView;
+    NSArray *_syncDots;
+    UILabel *_syncLabel;
+    NSTimer *_syncTimer, *_tick, *_poll;
+    BOOL _synced;
     NSInteger _latestId;
     NSTimeInterval _targetTs;
     NSTimeInterval _serverTs;
@@ -25672,9 +25714,64 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     _watchLabel = LBL(CGRectZero, @"0 人正在观看", 12, UIFontWeightMedium, [UIColor whiteColor]);
     [self.view addSubview:_watchLabel];
 
+    [self buildSyncView];
     [self loadInfo];
     _tick = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { [self tick]; }];
     _poll = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer *t) { [self pollMessages]; }];
+}
+
+- (void)buildSyncView {
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+    _syncView = [[UIView alloc] initWithFrame:self.view.bounds];
+    _syncView.backgroundColor = [UIColor blackColor];
+    _syncView.userInteractionEnabled = NO;
+    [self.view addSubview:_syncView];
+    /* 同步完成前先不显示倒计时数字，只留加载动画 */
+    for (UIView *v in @[_hintLabel, _dayBox, _hourBox, _minBox, _secBox, _watchLabel]) { v.hidden = YES; }
+    for (UILabel *cap in _capLabels) { cap.hidden = YES; }
+    [self.view bringSubviewToFront:_back];
+    [self.view bringSubviewToFront:_titleLabel];
+    [self.view bringSubviewToFront:_sendBtn];
+
+    _syncLabel = LBL(CGRectMake(30, 0, w - 60, 20), @"服务器正在同步中", 13, UIFontWeightRegular,
+                     [[UIColor whiteColor] colorWithAlphaComponent:0.7]);
+    _syncLabel.textAlignment = NSTextAlignmentCenter;
+    _syncLabel.center = CGPointMake(w / 2, h / 2 - 18);
+    _syncLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [_syncView addSubview:_syncLabel];
+
+    NSMutableArray *dots = [NSMutableArray array];
+    for (NSInteger i = 0; i < 3; i++) {
+        UILabel *dot = LBL(CGRectZero, @"●", 8, UIFontWeightRegular, [UIColor whiteColor]);
+        dot.textAlignment = NSTextAlignmentCenter;
+        dot.alpha = 0.2;
+        dot.frame = CGRectMake(w / 2 - 21 + i * 16, h / 2 + 8, 12, 12);
+        dot.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                               UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+        [_syncView addSubview:dot];
+        [dots addObject:dot];
+    }
+    _syncDots = dots;
+
+    __block NSInteger phase = 0;
+    _syncTimer = [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *t) {
+        for (NSInteger i = 0; i < dots.count; i++) {
+            UILabel *dot = dots[i];
+            dot.alpha = (i == phase % 3) ? 1.0 : 0.2;
+        }
+        phase++;
+    }];
+}
+
+- (void)hideSyncView {
+    _synced = YES;
+    [_syncTimer invalidate];
+    _syncTimer = nil;
+    [_syncView removeFromSuperview];
+    _syncView = nil;
+    for (UIView *v in @[_hintLabel, _dayBox, _hourBox, _minBox, _secBox, _watchLabel]) { v.hidden = NO; }
+    for (UILabel *cap in _capLabels) { cap.hidden = NO; }
 }
 
 - (UILabel *)digitLabel {
@@ -25722,6 +25819,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 }
 
 - (void)closeSelf {
+    [_syncTimer invalidate];
     [_tick invalidate];
     [_poll invalidate];
     [self dismissViewControllerAnimated:YES completion:^{
@@ -25754,6 +25852,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
                 [self_ flyMessage:m];
             }
             [self_ tick];
+            [self_ hideSyncView];
         });
     }];
 }
