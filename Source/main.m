@@ -7620,6 +7620,10 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     self.inputField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 14, 40)];
     self.inputField.leftViewMode = UITextFieldViewModeAlways;
     [inputBar addSubview:self.inputField];
+    [self.inputField addTarget:self action:@selector(forumDraftChanged) forControlEvents:UIControlEventEditingChanged];
+    /* 评论草稿：退出再进来还在 */
+    NSString *forumDraft = [[NSUserDefaults standardUserDefaults] stringForKey:self.forumDraftKey];
+    if (forumDraft.length) { self.inputField.text = forumDraft; }
     self.replyTargetLabel = LBL(CGRectMake(16, 0, w - 100, 14), @"", 10, UIFontWeightMedium, M3Primary());
     [inputBar addSubview:self.replyTargetLabel];
     self.sendButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -7743,6 +7747,39 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     else { [self.expanded addObject:key]; }
     [self rebuildRows];
     [self.table reloadData];
+}
+
+- (void)deleteReplyTapped:(UIButton *)sender {
+    NSInteger rid = sender.tag;
+    if (rid <= 0) { return; }
+    NSInteger pid = [self.post[@"id"] integerValue];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除这条评论？"
+                                                                   message:@"删除后其他人也看不到，不能恢复。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [LGAPI post:@"/forum_del_reply" body:@{@"pid": @(pid), @"rid": @(rid), @"id": @(rid)} completion:^(NSDictionary *json, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(self) self_ = weakSelf;
+                if (!self_) { return; }
+                if (error || [json[@"ok"] isEqual:@NO]) {
+                    LGToast(@"服务器暂不支持删除评论");
+                    return;
+                }
+                NSMutableArray *next = [NSMutableArray array];
+                for (NSDictionary *r in self_.replies) {
+                    if ([r[@"id"] integerValue] != rid) { [next addObject:r]; }
+                }
+                self_.replies = next;
+                [self_ rebuildRows];
+                [self_.table reloadData];
+                [self_ updateEmptyState];
+                LGToast(@"已删除");
+            });
+        }];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)pinReplyTapped:(UIButton *)sender {
@@ -8009,6 +8046,19 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     [replyBtn setTitleColor:M3Variant() forState:UIControlStateNormal];
     [replyBtn addTarget:self action:@selector(replyToTapped:) forControlEvents:UIControlEventTouchUpInside];
     [cell.contentView addSubview:replyBtn];
+
+    BOOL mineReply = [reply[@"is_mine"] boolValue]
+        || ([reply[@"uid"] integerValue] > 0 && [reply[@"uid"] integerValue] == [LGMeId() integerValue]);
+    if (mineReply) {
+        UIButton *del = [UIButton buttonWithType:UIButtonTypeSystem];
+        del.frame = CGRectMake(textX + 116, actionY, 60, 24);
+        del.tag = [reply[@"id"] integerValue];
+        del.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+        [del setTitle:@"删除" forState:UIControlStateNormal];
+        [del setTitleColor:[UIColor systemRedColor] forState:UIControlStateNormal];
+        [del addTarget:self action:@selector(deleteReplyTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [cell.contentView addSubview:del];
+    }
 
     if (kids > 0 && !nested) {
         NSInteger pid = [reply[@"id"] integerValue];
@@ -8348,6 +8398,26 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     });
 }
 
+- (NSString *)forumDraftKey {
+    return [NSString stringWithFormat:@"lg.draft.forum.%@", STR(self.post[@"id"])];
+}
+
+- (void)forumDraftChanged {
+    NSString *text = self.inputField.text ?: @"";
+    if (text.length) {
+        [[NSUserDefaults standardUserDefaults] setObject:text forKey:self.forumDraftKey];
+    } else {
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:self.forumDraftKey];
+    }
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if (self.isMovingFromParentViewController || self.isBeingDismissed) {
+        [self forumDraftChanged];
+    }
+}
+
 - (void)sendTapped {
     NSString *text = [self.inputField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (!text.length) { LGToast(@"说点什么吧"); return; }
@@ -8365,6 +8435,7 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
             return;
         }
         self_.inputField.text = @"";
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:self_.forumDraftKey];
         self_.replyParent = 0;
         self_.replyToName = @"";
         self_.replyTargetLabel.text = @"";
@@ -11591,6 +11662,98 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 @property (nonatomic, strong) NSMutableArray *results;
 @end
 
+
+#pragma mark - 消息长按浮层菜单（贴气泡弹出，不用系统底部栏）
+
+@interface LGContextMenuView : UIView
+@property (nonatomic, copy) void (^onPick)(NSInteger index);
+@end
+
+@implementation LGContextMenuView {
+    UIView *_card;
+    NSArray *_items;
+}
+
++ (void)showInView:(UIView *)host anchor:(CGRect)anchor items:(NSArray<NSDictionary *> *)items
+           handler:(void (^)(NSInteger index))handler {
+    UIView *window = host.window ?: host;
+    LGContextMenuView *menu = [[LGContextMenuView alloc] initWithFrame:window.bounds];
+    menu->_items = items;
+    menu.onPick = handler;
+    [window addSubview:menu];
+    [menu buildCardWithAnchor:anchor];
+    menu.alpha = 0;
+    [UIView animateWithDuration:0.14 animations:^{ menu.alpha = 1; }];
+}
+
+- (void)buildCardWithAnchor:(CGRect)anchor {
+    self.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.04];
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismiss)];
+    [self addGestureRecognizer:tap];
+
+    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+    CGFloat cardW = 168, rowH = 42, pad = 6;
+    CGFloat cardH = _items.count * rowH + pad * 2;
+    CGFloat x = (CGRectGetMidX(anchor) > w / 2) ? CGRectGetMinX(anchor) - cardW - 10 : CGRectGetMaxX(anchor) + 10;
+    if (x < 10) { x = CGRectGetMaxX(anchor) + 10; }
+    if (x + cardW > w - 10) { x = CGRectGetMinX(anchor) - cardW - 10; }
+    if (x < 10) { x = 10; }
+    CGFloat y = CGRectGetMidY(anchor) - cardH / 2;
+    y = MAX(14, MIN(y, h - cardH - 14));
+
+    _card = [[UIView alloc] initWithFrame:CGRectMake(x, y, cardW, cardH)];
+    _card.backgroundColor = M3Container();
+    _card.layer.cornerRadius = 16;
+    _card.layer.cornerCurve = kCACornerCurveContinuous;
+    _card.layer.shadowColor = [UIColor blackColor].CGColor;
+    _card.layer.shadowOpacity = 0.18;
+    _card.layer.shadowRadius = 20;
+    _card.layer.shadowOffset = CGSizeMake(0, 8);
+    [self addSubview:_card];
+
+    for (NSInteger i = 0; i < (NSInteger)_items.count; i++) {
+        NSDictionary *item = _items[i];
+        BOOL danger = [item[@"danger"] boolValue];
+        UIButton *row = [UIButton buttonWithType:UIButtonTypeSystem];
+        row.frame = CGRectMake(pad, pad + i * rowH, cardW - pad * 2, rowH - 2);
+        row.tag = i;
+        row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        row.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
+        UIImage *ic = [UIImage systemImageNamed:STR(item[@"icon"])];
+        if (ic) { [row setImage:ic forState:UIControlStateNormal]; }
+        [row setTitle:[NSString stringWithFormat:@"  %@", STR(item[@"title"])] forState:UIControlStateNormal];
+        UIColor *tint = danger ? [UIColor colorWithRed:0.90 green:0.24 blue:0.28 alpha:1.0] : M3OnSurface();
+        row.tintColor = danger ? tint : M3Primary();
+        [row setTitleColor:tint forState:UIControlStateNormal];
+        row.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        row.layer.cornerRadius = 10;
+        row.layer.cornerCurve = kCACornerCurveContinuous;
+        [row addTarget:self action:@selector(rowTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [_card addSubview:row];
+    }
+
+    _card.transform = CGAffineTransformMakeScale(0.9, 0.9);
+    [UIView animateWithDuration:0.18 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0.3
+                        options:UIViewAnimationOptionCurveEaseOut animations:^{
+        self->_card.transform = CGAffineTransformIdentity;
+    } completion:nil];
+}
+
+- (void)rowTapped:(UIButton *)sender {
+    NSInteger index = sender.tag;
+    void (^pick)(NSInteger) = self.onPick;
+    [self dismiss];
+    if (pick) { pick(index); }
+}
+
+- (void)dismiss {
+    [UIView animateWithDuration:0.12 animations:^{ self.alpha = 0; } completion:^(BOOL finished) {
+        [self removeFromSuperview];
+    }];
+}
+
+@end
+
 @implementation ChatViewController
 
 - (instancetype)initWithKey:(NSString *)key {
@@ -12699,27 +12862,52 @@ static void LGWarmupSocial(void) {
         if (mine && ![message[@"pending"] boolValue]) { [actions addObject:@"撤回"]; }
     }
     if (!actions.count) { return; }
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
+
+    NSDictionary *iconMap = @{
+        @"引用": @"arrowshape.turn.up.left",
+        @"回复表情": @"face.smiling",
+        @"复制": @"doc.on.doc",
+        @"转文字": @"text.bubble",
+        @"播放语速": @"speedometer",
+        @"转发": @"arrowshape.turn.up.right",
+        @"删除本条": @"trash",
+        @"多选删除": @"checklist",
+        @"修改": @"pencil",
+        @"撤回": @"arrow.uturn.backward"
+    };
+    NSMutableArray *menuItems = [NSMutableArray array];
     for (NSString *title in actions) {
-        UIAlertActionStyle style = [title isEqualToString:@"撤回"] ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault;
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:style handler:^(UIAlertAction *a) {
-            if ([title isEqualToString:@"引用"]) { [weakSelf quoteMessage:message]; }
-            else if ([title isEqualToString:@"复制"]) { [UIPasteboard generalPasteboard].string = STR(message[@"content"]); LGToast(@"已复制"); }
-            else if ([title isEqualToString:@"修改"]) { [weakSelf editMessage:message]; }
-            else if ([title isEqualToString:@"撤回"]) { [weakSelf recallMessage:message]; }
-            else if ([title isEqualToString:@"回复表情"]) { [weakSelf reactToMessageAtIndex:ip.row]; }
-            else if ([title isEqualToString:@"转文字"]) { [weakSelf transcribeAudioMessage:message]; }
-            else if ([title isEqualToString:@"播放语速"]) { [weakSelf pickVoiceRate]; }
-            else if ([title isEqualToString:@"转发"]) { [weakSelf forwardMessage:message]; }
-            else if ([title isEqualToString:@"删除本条"]) { [weakSelf hideMessage:message]; }
-            else if ([title isEqualToString:@"多选删除"]) { [weakSelf enterMultiSelect]; }
-        }]];
+        [menuItems addObject:@{@"title": title,
+                               @"icon": iconMap[title] ?: @"circle",
+                               @"danger": @([title isEqualToString:@"撤回"] || [title isEqualToString:@"删除本条"])}];
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = self.table;
-    sheet.popoverPresentationController.sourceRect = CGRectMake(point.x, point.y, 1, 1);
-    [self presentViewController:sheet animated:YES completion:nil];
+
+    /* 锚点用这一行的气泡范围：自己消息取右侧一段，别人取左侧一段 */
+    UITableViewCell *cell = [self.table cellForRowAtIndexPath:ip];
+    CGRect rowRect = cell ? [cell convertRect:cell.bounds toView:self.view.window] : CGRectZero;
+    if (CGRectIsEmpty(rowRect)) {
+        rowRect = [self.table convertRect:[self.table rectForRowAtIndexPath:ip] toView:self.view.window];
+    }
+    CGFloat bubbleW = MIN(220, rowRect.size.width * 0.55);
+    CGRect anchorRect = mine
+        ? CGRectMake(CGRectGetMaxX(rowRect) - bubbleW - 16, rowRect.origin.y + 8, bubbleW, MAX(26, rowRect.size.height - 24))
+        : CGRectMake(rowRect.origin.x + 52, rowRect.origin.y + 8, bubbleW, MAX(26, rowRect.size.height - 24));
+
+    __weak typeof(self) weakSelf = self;
+    [LGContextMenuView showInView:(self.view.window ?: self.view) anchor:anchorRect items:menuItems handler:^(NSInteger index) {
+        if (index < 0 || index >= (NSInteger)actions.count) { return; }
+        NSString *title = actions[index];
+        if ([title isEqualToString:@"引用"]) { [weakSelf quoteMessage:message]; }
+        else if ([title isEqualToString:@"复制"]) { [UIPasteboard generalPasteboard].string = STR(message[@"content"]); LGToast(@"已复制"); }
+        else if ([title isEqualToString:@"修改"]) { [weakSelf editMessage:message]; }
+        else if ([title isEqualToString:@"撤回"]) { [weakSelf recallMessage:message]; }
+        else if ([title isEqualToString:@"回复表情"]) { [weakSelf reactToMessageAtIndex:ip.row]; }
+        else if ([title isEqualToString:@"转文字"]) { [weakSelf transcribeAudioMessage:message]; }
+        else if ([title isEqualToString:@"播放语速"]) { [weakSelf pickVoiceRate]; }
+        else if ([title isEqualToString:@"转发"]) { [weakSelf forwardMessage:message]; }
+        else if ([title isEqualToString:@"删除本条"]) { [weakSelf hideMessage:message]; }
+        else if ([title isEqualToString:@"多选删除"]) { [weakSelf enterMultiSelect]; }
+    }];
 }
 
 - (void)pickVoiceRate {
@@ -22524,13 +22712,46 @@ static __weak CallViewController *gCurrentCall = nil;
 
 @end
 
+/* 登录 / 注册 / 找回密码：跟随系统深浅色 */
+static UIColor *LGAuthBG(void) {
+    return LGAdaptive([UIColor colorWithRed:0xFB/255.0 green:0xF8/255.0 blue:0xFF/255.0 alpha:1],
+                      [UIColor colorWithRed:0.055 green:0.055 blue:0.067 alpha:1]);
+}
+static UIColor *LGAuthCard(void) {
+    return LGAdaptive([UIColor whiteColor],
+                      [UIColor colorWithRed:0.09 green:0.09 blue:0.106 alpha:1]);
+}
+static UIColor *LGAuthField(void) {
+    return LGAdaptive([UIColor colorWithRed:0xF2/255.0 green:0xEF/255.0 blue:0xF8/255.0 alpha:1],
+                      [UIColor colorWithRed:0.137 green:0.137 blue:0.16 alpha:1]);
+}
+static UIColor *LGAuthSub(void) {
+    return LGAdaptive([UIColor colorWithRed:0.42 green:0.40 blue:0.48 alpha:1],
+                      [UIColor colorWithWhite:0.62 alpha:1]);
+}
+static UIColor *LGAuthBlue(void) {
+    return LGAdaptive([UIColor colorWithRed:0.14 green:0.36 blue:0.95 alpha:1],
+                      [UIColor colorWithRed:0.184 green:0.42 blue:1 alpha:1]);
+}
+static UIColor *LGAuthInk(void) {
+    return LGAdaptive([UIColor colorWithRed:0.09 green:0.08 blue:0.12 alpha:1],
+                      [UIColor whiteColor]);
+}
+static UIStatusBarStyle LGAuthStatusBar(UIViewController *vc) {
+    if (@available(iOS 13.0, *)) {
+        return vc.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? UIStatusBarStyleLightContent : UIStatusBarStyleDarkContent;
+    }
+    return UIStatusBarStyleDefault;
+}
+
 @implementation AccountViewController
 
-- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+- (UIStatusBarStyle)preferredStatusBarStyle { return LGAuthStatusBar(self); }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.055 blue:0.067 alpha:1];
+    self.view.backgroundColor = LGAuthBG();
 
     CGFloat w = self.view.bounds.size.width;
     CGFloat h = self.view.bounds.size.height;
@@ -22564,29 +22785,33 @@ static __weak CallViewController *gCurrentCall = nil;
     }
 
     y = CGRectGetMaxY(logoBox.frame) + 20;
-    UILabel *title = LBL(CGRectMake(0, y, w, 40), @"ovo-chatslo", 31, UIFontWeightBold, [UIColor whiteColor]);
+    UILabel *title = LBL(CGRectMake(0, y, w, 40), @"ovo-chatslo", 31, UIFontWeightBold, LGAuthInk());
     title.textAlignment = NSTextAlignmentCenter;
     [scroll addSubview:title];
 
     y = CGRectGetMaxY(title.frame) + 6;
     UILabel *sub = LBL(CGRectMake(0, y, w, 22), @"原生客户端 · 端到端加密", 14, UIFontWeightRegular,
-                       [UIColor colorWithWhite:0.62 alpha:1]);
+                       LGAuthSub());
     sub.textAlignment = NSTextAlignmentCenter;
     [scroll addSubview:sub];
 
     /* 表单卡片 */
     y = CGRectGetMaxY(sub.frame) + 22;
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake(22, y, w - 44, 226)];
-    card.backgroundColor = [UIColor colorWithRed:0.09 green:0.09 blue:0.106 alpha:1];
+    card.backgroundColor = LGAuthCard();
+    card.layer.shadowColor = [UIColor blackColor].CGColor;
+    card.layer.shadowOpacity = 0.06;
+    card.layer.shadowRadius = 18;
+    card.layer.shadowOffset = CGSizeMake(0, 8);
     card.layer.cornerRadius = 28;
     card.layer.cornerCurve = kCACornerCurveContinuous;
     [scroll addSubview:card];
 
-    [card addSubview:LBL(CGRectMake(16, 14, 160, 18), @"账号", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 14, 160, 18), @"账号", 13.5, UIFontWeightRegular, LGAuthInk())];
     self.nameField = [self darkField:@"账号 ID 或邮箱" frame:CGRectMake(16, 38, w - 76, 56) secure:NO atIcon:YES];
     [card addSubview:self.nameField];
 
-    [card addSubview:LBL(CGRectMake(16, 108, 120, 18), @"密码", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 108, 120, 18), @"密码", 13.5, UIFontWeightRegular, LGAuthInk())];
     self.passwordField = [self darkField:@"密码" frame:CGRectMake(16, 132, w - 76, 56) secure:YES atIcon:NO];
     [card addSubview:self.passwordField];
 
@@ -22594,7 +22819,7 @@ static __weak CallViewController *gCurrentCall = nil;
     y = CGRectGetMaxY(card.frame) + 16;
     self.legalCheck = [UIButton buttonWithType:UIButtonTypeCustom];
     self.legalCheck.frame = CGRectMake(22, y, 22, 22);
-    self.legalCheck.backgroundColor = [UIColor colorWithRed:0.137 green:0.137 blue:0.16 alpha:1];
+    self.legalCheck.backgroundColor = LGAuthField();
     self.legalCheck.layer.cornerRadius = 6;
     self.legalCheck.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
     [self.legalCheck addTarget:self action:@selector(legalToggle) forControlEvents:UIControlEventTouchUpInside];
@@ -22605,7 +22830,7 @@ static __weak CallViewController *gCurrentCall = nil;
     [legalText setTitle:@"我已阅读并同意《用户守则》和《隐私政策》" forState:UIControlStateNormal];
     legalText.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     legalText.titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
-    [legalText setTitleColor:[UIColor colorWithWhite:0.62 alpha:1] forState:UIControlStateNormal];
+    [legalText setTitleColor:LGAuthSub() forState:UIControlStateNormal];
     [legalText addTarget:self action:@selector(legalToggle) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:legalText];
 
@@ -22613,7 +22838,7 @@ static __weak CallViewController *gCurrentCall = nil;
     look.frame = CGRectMake(w - 66, y - 3, 46, 28);
     [look setTitle:@"查看" forState:UIControlStateNormal];
     look.titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
-    [look setTitleColor:[UIColor colorWithRed:0.184 green:0.42 blue:1 alpha:1] forState:UIControlStateNormal];
+    [look setTitleColor:LGAuthBlue() forState:UIControlStateNormal];
     [look addTarget:self action:@selector(legalOpen) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:look];
     [self refreshLegalCheck];
@@ -22622,7 +22847,7 @@ static __weak CallViewController *gCurrentCall = nil;
     y = CGRectGetMaxY(self.legalCheck.frame) + 20;
     self.primary = [UIButton buttonWithType:UIButtonTypeCustom];
     self.primary.frame = CGRectMake(22, y, w - 44, 60);
-    self.primary.backgroundColor = [UIColor colorWithRed:0.184 green:0.42 blue:1 alpha:1];
+    self.primary.backgroundColor = LGAuthBlue();
     self.primary.layer.cornerRadius = 30;
     self.primary.layer.cornerCurve = kCACornerCurveContinuous;
     [self.primary setTitle:@"→  登录" forState:UIControlStateNormal];
@@ -22636,7 +22861,7 @@ static __weak CallViewController *gCurrentCall = nil;
     regLink.frame = CGRectMake(22, y, (w - 44) / 2, 38);
     [regLink setTitle:@"注册新账号" forState:UIControlStateNormal];
     regLink.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    [regLink setTitleColor:[UIColor colorWithRed:0.184 green:0.42 blue:1 alpha:1] forState:UIControlStateNormal];
+    [regLink setTitleColor:LGAuthBlue() forState:UIControlStateNormal];
     [regLink addTarget:self action:@selector(registerTapped) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:regLink];
 
@@ -22644,12 +22869,12 @@ static __weak CallViewController *gCurrentCall = nil;
     lostLink.frame = CGRectMake(22 + (w - 44) / 2, y, (w - 44) / 2, 38);
     [lostLink setTitle:@"账号丢失？重置密码" forState:UIControlStateNormal];
     lostLink.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
-    [lostLink setTitleColor:[UIColor colorWithWhite:0.62 alpha:1] forState:UIControlStateNormal];
+    [lostLink setTitleColor:LGAuthSub() forState:UIControlStateNormal];
     [lostLink addTarget:self action:@selector(forgotTapped) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:lostLink];
 
     y = CGRectGetMaxY(regLink.frame) + 4;
-    self.status = LBL(CGRectMake(22, y, w - 44, 44), @"", 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
+    self.status = LBL(CGRectMake(22, y, w - 44, 44), @"", 12, UIFontWeightRegular, LGAuthSub());
     self.status.textAlignment = NSTextAlignmentCenter;
     self.status.numberOfLines = 0;
     [scroll addSubview:self.status];
@@ -22660,8 +22885,8 @@ static __weak CallViewController *gCurrentCall = nil;
     guest.frame = CGRectMake(22, CGRectGetMaxY(self.status.frame) + 8, w - 44, 42);
     [guest setTitle:@"游客模式" forState:UIControlStateNormal];
     guest.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    [guest setTitleColor:[UIColor colorWithWhite:0.62 alpha:1] forState:UIControlStateNormal];
-    guest.backgroundColor = [UIColor colorWithRed:0.106 green:0.106 blue:0.13 alpha:1];
+    [guest setTitleColor:LGAuthSub() forState:UIControlStateNormal];
+    guest.backgroundColor = LGAuthField();
     guest.layer.cornerRadius = 17;
     guest.layer.cornerCurve = kCACornerCurveContinuous;
     [guest addTarget:self action:@selector(guestTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -22679,16 +22904,16 @@ static __weak CallViewController *gCurrentCall = nil;
 
 - (UITextField *)darkField:(NSString *)hint frame:(CGRect)frame secure:(BOOL)secure atIcon:(BOOL)atIcon {
     UITextField *field = [[UITextField alloc] initWithFrame:frame];
-    field.backgroundColor = [UIColor colorWithRed:0.137 green:0.137 blue:0.16 alpha:1];
+    field.backgroundColor = LGAuthField();
     field.layer.cornerRadius = 20;
     field.layer.cornerCurve = kCACornerCurveContinuous;
-    field.textColor = [UIColor whiteColor];
+    field.textColor = LGAuthInk();
     field.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
     field.secureTextEntry = secure;
     field.delegate = self;
     field.returnKeyType = secure ? UIReturnKeyGo : UIReturnKeyNext;
     field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:hint attributes:@{
-        NSForegroundColorAttributeName: [UIColor colorWithRed:0.43 green:0.43 blue:0.47 alpha:1],
+        NSForegroundColorAttributeName: LGAuthSub(),
         NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightRegular]
     }];
     LGLineBadgeView *iconView = [[LGLineBadgeView alloc] initWithFrame:CGRectMake(0, 0, 44, 56) atIcon:atIcon];
@@ -24868,11 +25093,6 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 
 #pragma mark - 注册 / 找回密码（深色）
 
-static UIColor *LGAuthBG(void) { return [UIColor colorWithRed:0.055 green:0.055 blue:0.067 alpha:1]; }
-static UIColor *LGAuthCard(void) { return [UIColor colorWithRed:0.09 green:0.09 blue:0.106 alpha:1]; }
-static UIColor *LGAuthField(void) { return [UIColor colorWithRed:0.137 green:0.137 blue:0.16 alpha:1]; }
-static UIColor *LGAuthSub(void) { return [UIColor colorWithWhite:0.62 alpha:1]; }
-static UIColor *LGAuthBlue(void) { return [UIColor colorWithRed:0.184 green:0.42 blue:1 alpha:1]; }
 
 /* 让滚动页始终能滚到键盘上方，点空白收键盘 */
 static void LGAttachKeyboardScroll(UIScrollView *scroll, UIViewController *vc) {
@@ -24891,11 +25111,11 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     field.backgroundColor = LGAuthField();
     field.layer.cornerRadius = 20;
     field.layer.cornerCurve = kCACornerCurveContinuous;
-    field.textColor = [UIColor whiteColor];
+    field.textColor = LGAuthInk();
     field.font = [UIFont systemFontOfSize:15];
     field.secureTextEntry = secure;
     field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:hint attributes:@{
-        NSForegroundColorAttributeName: [UIColor colorWithRed:0.43 green:0.43 blue:0.47 alpha:1],
+        NSForegroundColorAttributeName: LGAuthSub(),
         NSFontAttributeName: [UIFont systemFontOfSize:15]
     }];
     UIView *pad = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 16, 56)];
@@ -24912,7 +25132,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     NSTimer *_timer;
 }
 
-- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+- (UIStatusBarStyle)preferredStatusBarStyle { return LGAuthStatusBar(self); }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -24931,7 +25151,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [back addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:back];
 
-    [scroll addSubview:LBL(CGRectMake(22, 92, w - 44, 38), @"注册新账号", 28, UIFontWeightBold, [UIColor whiteColor])];
+    [scroll addSubview:LBL(CGRectMake(22, 92, w - 44, 38), @"注册新账号", 28, UIFontWeightBold, LGAuthInk())];
     [scroll addSubview:LBL(CGRectMake(22, 134, w - 44, 20), @"需要邮箱接收验证码，账号 ID 之后用于登录", 13, UIFontWeightRegular, LGAuthSub())];
 
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake(22, 166, w - 44, 396)];
@@ -24940,14 +25160,14 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     card.layer.cornerCurve = kCACornerCurveContinuous;
     [scroll addSubview:card];
 
-    [card addSubview:LBL(CGRectMake(16, 14, 160, 18), @"邮箱", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 14, 160, 18), @"邮箱", 13.5, UIFontWeightRegular, LGAuthInk())];
     _email = LGAuthFieldMake(CGRectMake(16, 38, w - 76, 56), @"name@example.com", NO);
     _email.delegate = self;
     _email.keyboardType = UIKeyboardTypeEmailAddress;
     _email.autocapitalizationType = UITextAutocapitalizationTypeNone;
     [card addSubview:_email];
 
-    [card addSubview:LBL(CGRectMake(16, 104, 160, 18), @"验证码", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 104, 160, 18), @"验证码", 13.5, UIFontWeightRegular, LGAuthInk())];
     _code = LGAuthFieldMake(CGRectMake(16, 128, w - 76 - 112, 56), @"6 位验证码", NO);
     _code.delegate = self;
     _code.keyboardType = UIKeyboardTypeNumberPad;
@@ -24964,13 +25184,13 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [_codeBtn addTarget:self action:@selector(sendCode) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:_codeBtn];
 
-    [card addSubview:LBL(CGRectMake(16, 194, 160, 18), @"账号 ID", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 194, 160, 18), @"账号 ID", 13.5, UIFontWeightRegular, LGAuthInk())];
     _name = LGAuthFieldMake(CGRectMake(16, 218, w - 76, 56), @"4-20 位字母、数字或下划线", NO);
     _name.delegate = self;
     _name.autocapitalizationType = UITextAutocapitalizationTypeNone;
     [card addSubview:_name];
 
-    [card addSubview:LBL(CGRectMake(16, 284, 160, 18), @"密码", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 284, 160, 18), @"密码", 13.5, UIFontWeightRegular, LGAuthInk())];
     _pass = LGAuthFieldMake(CGRectMake(16, 308, w - 76, 56), @"至少 3 位", YES);
     _pass.delegate = self;
     [card addSubview:_pass];
@@ -25077,7 +25297,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     NSInteger _countdown;
 }
 
-- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+- (UIStatusBarStyle)preferredStatusBarStyle { return LGAuthStatusBar(self); }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -25096,7 +25316,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [back addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:back];
 
-    [scroll addSubview:LBL(CGRectMake(22, 92, w - 44, 38), @"账号丢失", 28, UIFontWeightBold, [UIColor whiteColor])];
+    [scroll addSubview:LBL(CGRectMake(22, 92, w - 44, 38), @"账号丢失", 28, UIFontWeightBold, LGAuthInk())];
     UILabel *hint = LBL(CGRectMake(22, 134, w - 44, 44), @"填绑定过的邮箱，收验证码后设新密码。账号 ID 忘了也能找回。", 13, UIFontWeightRegular, LGAuthSub());
     hint.numberOfLines = 0;
     [scroll addSubview:hint];
@@ -25107,14 +25327,14 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     card.layer.cornerCurve = kCACornerCurveContinuous;
     [scroll addSubview:card];
 
-    [card addSubview:LBL(CGRectMake(16, 14, 160, 18), @"绑定邮箱", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 14, 160, 18), @"绑定邮箱", 13.5, UIFontWeightRegular, LGAuthInk())];
     _email = LGAuthFieldMake(CGRectMake(16, 38, w - 76, 56), @"name@example.com", NO);
     _email.delegate = self;
     _email.keyboardType = UIKeyboardTypeEmailAddress;
     _email.autocapitalizationType = UITextAutocapitalizationTypeNone;
     [card addSubview:_email];
 
-    [card addSubview:LBL(CGRectMake(16, 104, 160, 18), @"验证码", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 104, 160, 18), @"验证码", 13.5, UIFontWeightRegular, LGAuthInk())];
     _code = LGAuthFieldMake(CGRectMake(16, 128, w - 76 - 112, 56), @"6 位验证码", NO);
     _code.delegate = self;
     _code.keyboardType = UIKeyboardTypeNumberPad;
@@ -25131,7 +25351,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [_codeBtn addTarget:self action:@selector(sendCode) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:_codeBtn];
 
-    [card addSubview:LBL(CGRectMake(16, 194, 160, 18), @"新密码", 13.5, UIFontWeightRegular, [UIColor whiteColor])];
+    [card addSubview:LBL(CGRectMake(16, 194, 160, 18), @"新密码", 13.5, UIFontWeightRegular, LGAuthInk())];
     _pass = LGAuthFieldMake(CGRectMake(16, 218, w - 76, 56), @"至少 3 位", YES);
     _pass.delegate = self;
     [card addSubview:_pass];
@@ -26321,6 +26541,9 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         self.input.delegate = self;
         self.input.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         [bar addSubview:self.input];
+        [self.input addTarget:self action:@selector(nyDraftChanged) forControlEvents:UIControlEventEditingChanged];
+        NSString *nyDraft = [[NSUserDefaults standardUserDefaults] stringForKey:@"lg.draft.ny"];
+        if (nyDraft.length) { self.input.text = nyDraft; }
 
         UIButton *send = [UIButton buttonWithType:UIButtonTypeSystem];
         send.frame = CGRectMake(frame.size.width - 52, 12, 40, 32);
@@ -26481,10 +26704,20 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     return YES;
 }
 
+- (void)nyDraftChanged {
+    NSString *text = self.input.text ?: @"";
+    if (text.length) {
+        [[NSUserDefaults standardUserDefaults] setObject:text forKey:@"lg.draft.ny"];
+    } else {
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"lg.draft.ny"];
+    }
+}
+
 - (void)sendTapped {
     NSString *text = [self.input.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (!text.length) { return; }
     self.input.text = @"";
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"lg.draft.ny"];
     [self.input resignFirstResponder];
     NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
     NSMutableDictionary *local = [@{
