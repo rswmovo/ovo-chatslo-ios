@@ -7018,6 +7018,9 @@ static void LGPlayForumAudio(NSString *raw) {
     NSString *url = LGShareURL(AbsoluteURL(raw));
     if (!url.length) { return; }
     [gForumAudioPlayer stop];
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    [session setCategory:AVAudioSessionCategoryPlayback withOptions:0 error:nil];
+    [session setActive:YES error:nil];
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
     NSString *ck = LGCookieHeader();
     if (ck.length) { [req setValue:ck forHTTPHeaderField:@"Cookie"]; }
@@ -7529,26 +7532,46 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     [self.view addSubview:self.table];
 
-    UIView *inputBar = [[UIView alloc] initWithFrame:CGRectMake(0, h - 64, w, 64)];
+    UIView *inputBar = [[UIView alloc] initWithFrame:CGRectMake(0, h - 68, w, 68)];
     inputBar.backgroundColor = M3Container();
     inputBar.tag = 7100;
     [self.view addSubview:inputBar];
-    UIButton *voiceBtn = BTN(CGRectMake(10, 12, 40, 40), @"", self, NULL);
+    UIView *barLine = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 0.5)];
+    barLine.backgroundColor = [M3Variant() colorWithAlphaComponent:0.18];
+    [inputBar addSubview:barLine];
+    UIButton *voiceBtn = BTN(CGRectMake(12, 14, 40, 40), @"", self, NULL);
     [voiceBtn setImage:LGIconImage(@"mic.fill", 18) forState:UIControlStateNormal];
     voiceBtn.tintColor = M3Primary();
+    voiceBtn.backgroundColor = M3High();
+    voiceBtn.layer.cornerRadius = 20;
+    voiceBtn.layer.cornerCurve = kCACornerCurveContinuous;
     voiceBtn.tag = 7500;
     [voiceBtn addTarget:self action:@selector(voiceDown) forControlEvents:UIControlEventTouchDown];
     [voiceBtn addTarget:self action:@selector(voiceUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     self.voiceButton = voiceBtn;
     [inputBar addSubview:voiceBtn];
 
-    self.inputField = FIELD(CGRectMake(56, 12, w - 136, 40), @"写评论…", NO);
+    self.inputField = FIELD(CGRectMake(60, 14, w - 152, 40), @"写评论…", NO);
     self.inputField.delegate = self;
     self.inputField.returnKeyType = UIReturnKeySend;
+    self.inputField.backgroundColor = M3High();
+    self.inputField.layer.cornerRadius = 20;
+    self.inputField.layer.cornerCurve = kCACornerCurveContinuous;
+    self.inputField.borderStyle = UITextBorderStyleNone;
+    self.inputField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 14, 40)];
+    self.inputField.leftViewMode = UITextFieldViewModeAlways;
     [inputBar addSubview:self.inputField];
     self.replyTargetLabel = LBL(CGRectMake(16, 0, w - 100, 14), @"", 10, UIFontWeightMedium, M3Primary());
     [inputBar addSubview:self.replyTargetLabel];
-    self.sendButton = FILLED(CGRectMake(w - 72, 12, 60, 40), @"发送", self, @selector(sendTapped));
+    self.sendButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.sendButton.frame = CGRectMake(w - 84, 16, 72, 36);
+    self.sendButton.backgroundColor = M3Primary();
+    self.sendButton.layer.cornerRadius = 18;
+    self.sendButton.layer.cornerCurve = kCACornerCurveContinuous;
+    [self.sendButton setTitle:@"发送" forState:UIControlStateNormal];
+    [self.sendButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    self.sendButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [self.sendButton addTarget:self action:@selector(sendTapped) forControlEvents:UIControlEventTouchUpInside];
     [inputBar addSubview:self.sendButton];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardWillChange:)
@@ -7776,7 +7799,8 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     CGFloat textH = LGForumTextH([self displayTextForReply:reply], w - indent, [UIFont systemFontOfSize:13], 0);
     CGFloat extra = ([row[@"count"] integerValue] > 0) ? 26 : 0;
     CGFloat audioH = LGForumReplyAudioURL(reply).length ? 40 : 0;
-    return 66 + textH + audioH + extra;
+    /* 42 是名字/时间区，底部再留 18，语音条 32 + 间距 8，全部算进去 */
+    return 42 + textH + audioH + extra + 22;
 }
 
 - (CGFloat)postHeightForWidth:(CGFloat)w {
@@ -7885,6 +7909,9 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         double dur = 0;
         id araw = reply[@"audio"];
         if ([araw isKindOfClass:[NSDictionary class]]) { dur = [((NSDictionary *)araw)[@"duration"] doubleValue]; }
+        if (dur <= 0) { dur = [reply[@"vdur"] doubleValue]; }
+        if (dur <= 0) { dur = [reply[@"audio_duration"] doubleValue]; }
+        if (dur <= 0) { dur = [reply[@"duration"] doubleValue]; }
         UIButton *voice = [UIButton buttonWithType:UIButtonTypeSystem];
         NSString *title = dur > 0 ? [NSString stringWithFormat:@"▶  语音 %.0f″", dur] : @"▶  语音";
         voice.frame = CGRectMake(textX, 42 + textH + 4, 132, 32);
@@ -8175,6 +8202,11 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
             self2.inputField.placeholder = @"写评论…";
             NSDictionary *fresh = [json[@"reply"] isKindOfClass:[NSDictionary class]] ? json[@"reply"] : nil;
             if (fresh) {
+                NSMutableDictionary *fixed = [fresh mutableCopy];
+                if (![fixed[@"audio"] isKindOfClass:[NSDictionary class]]) {
+                    fixed[@"audio"] = @{@"url": url, @"duration": @(seconds)};
+                }
+                fresh = fixed;
                 [self2.replies addObject:fresh];
                 [self2 rebuildRows];
                 [self2.table reloadData];
@@ -9745,29 +9777,73 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 
 #pragma mark - 扫码进群
 
-@interface LGGroupScanViewController : UIViewController <AVCaptureMetadataOutputObjectsDelegate>
+@interface LGGroupScanViewController : UIViewController <AVCaptureMetadataOutputObjectsDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
 @property (nonatomic, strong) AVCaptureSession *session;
 @property (nonatomic, strong) AVCaptureVideoPreviewLayer *previewLayer;
 @property (nonatomic, strong) UILabel *tipLabel;
 @property (nonatomic, assign) BOOL handled;
 @end
 
+static NSArray<NSString *> *LGQRCodeStringsInImage(UIImage *image) {
+    NSMutableArray *result = [NSMutableArray array];
+    if (!image) { return result; }
+    CGImageRef cg = image.CGImage;
+    if (!cg) { return result; }
+    CIImage *ci = [CIImage imageWithCGImage:cg];
+    CIDetector *detector = [CIDetector detectorOfType:CIDetectorTypeQRCode
+                                              context:[CIContext contextWithOptions:nil]
+                                              options:@{CIDetectorAccuracy: CIDetectorAccuracyHigh}];
+    for (CIQRCodeFeature *f in [detector featuresInImage:ci]) {
+        if (f.messageString.length) { [result addObject:f.messageString]; }
+    }
+    return result;
+}
+
 @implementation LGGroupScanViewController
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:YES animated:NO];
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
     CGFloat w = self.view.bounds.size.width;
 
-    UIButton *back = BTN(CGRectMake(16, 50, 40, 40), @"", self, @selector(closeSelf));
-    [back setImage:LGIconImage(@"xmark", 18) forState:UIControlStateNormal];
+    UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
+    back.frame = CGRectMake(16, 54, 84, 36);
+    [back setImage:LGIconImage(@"xmark", 15) forState:UIControlStateNormal];
+    [back setTitle:@" 关闭" forState:UIControlStateNormal];
+    [back setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     back.tintColor = [UIColor whiteColor];
+    back.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    back.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.45];
+    back.layer.cornerRadius = 18;
+    back.layer.cornerCurve = kCACornerCurveContinuous;
+    [back addTarget:self action:@selector(closeSelf) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:back];
+    back.tag = 7601;
 
-    self.tipLabel = LBL(CGRectMake(30, self.view.bounds.size.height - 110, w - 60, 24),
+    self.tipLabel = LBL(CGRectMake(30, self.view.bounds.size.height - 168, w - 60, 24),
                         @"对准群二维码，自动进群", 13, UIFontWeightRegular, [UIColor whiteColor]);
     self.tipLabel.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:self.tipLabel];
+
+    UIButton *album = [UIButton buttonWithType:UIButtonTypeSystem];
+    album.frame = CGRectMake((w - 176) / 2, self.view.bounds.size.height - 128, 176, 44);
+    [album setImage:LGIconImage(@"photo.on.rectangle", 16) forState:UIControlStateNormal];
+    [album setTitle:@"  从相册选择二维码" forState:UIControlStateNormal];
+    [album setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    album.tintColor = [UIColor whiteColor];
+    album.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    album.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.16];
+    album.layer.cornerRadius = 22;
+    album.layer.cornerCurve = kCACornerCurveContinuous;
+    album.layer.borderWidth = 0.8;
+    album.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.35].CGColor;
+    [album addTarget:self action:@selector(pickFromAlbum) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:album];
 
     self.session = [[AVCaptureSession alloc] init];
     AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
@@ -9792,7 +9868,49 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 
 - (void)closeSelf {
     [self.session stopRunning];
-    [self.navigationController popViewControllerAnimated:YES];
+    UINavigationController *nav = self.navigationController;
+    if (nav && nav.viewControllers.count > 1) {
+        [nav popViewControllerAnimated:YES];
+        return;
+    }
+    if (nav && nav.presentingViewController) {
+        [nav dismissViewControllerAnimated:YES completion:nil];
+        return;
+    }
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)pickFromAlbum {
+    if (![UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypePhotoLibrary]) {
+        self.tipLabel.text = @"相册不可用";
+        return;
+    }
+    UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+    picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)imagePickerController:(UIImagePickerController *)picker
+didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
+    UIImage *image = info[UIImagePickerControllerOriginalImage];
+    [picker dismissViewControllerAnimated:YES completion:^{
+        if (!image) { return; }
+        NSArray *codes = LGQRCodeStringsInImage(image);
+        if (!codes.count) {
+            self.handled = NO;
+            self.tipLabel.text = @"这张图里没找到二维码";
+            return;
+        }
+        if (self.handled) { return; }
+        self.handled = YES;
+        self.tipLabel.text = @"已识别，正在进群…";
+        [self joinGroupFromCode:codes.firstObject];
+    }];
+}
+
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
+    [picker dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)captureOutput:(AVCaptureOutput *)output didOutputMetadataObjects:(NSArray *)metadataObjects
@@ -9861,6 +9979,101 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 
 @end
 
+
+#pragma mark - 加号下拉菜单
+
+@interface LGPlusMenuViewController : UIViewController
+@property (nonatomic, assign) CGRect anchorRect;
+@property (nonatomic, copy) void (^onPick)(NSInteger index);
+@end
+
+@implementation LGPlusMenuViewController {
+    UIView *_card;
+    NSArray *_titles;
+    NSArray *_icons;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _titles = @[@"扫一扫加入群聊", @"添加好友", @"创建群聊"];
+        _icons = @[@"qrcode.viewfinder", @"person.badge.plus", @"person.3.fill"];
+        self.modalPresentationStyle = UIModalPresentationOverFullScreen;
+        self.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.12];
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissSelf)];
+    [self.view addGestureRecognizer:tap];
+
+    CGFloat cardW = 196;
+    CGFloat rowH = 46;
+    CGFloat cardH = rowH * _titles.count + 12;
+    CGFloat x = MIN(MAX(12, CGRectGetMaxX(self.anchorRect) - cardW), self.view.bounds.size.width - cardW - 12);
+    CGFloat y = CGRectGetMaxY(self.anchorRect) + 6;
+    _card = [[UIView alloc] initWithFrame:CGRectMake(x, y, cardW, cardH)];
+    _card.backgroundColor = M3Container();
+    _card.layer.cornerRadius = 16;
+    _card.layer.cornerCurve = kCACornerCurveContinuous;
+    _card.layer.shadowColor = [UIColor blackColor].CGColor;
+    _card.layer.shadowOpacity = 0.16;
+    _card.layer.shadowRadius = 18;
+    _card.layer.shadowOffset = CGSizeMake(0, 8);
+    _card.userInteractionEnabled = YES;
+    [_card addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:nil action:nil]];
+    [self.view addSubview:_card];
+
+    for (NSInteger i = 0; i < _titles.count; i++) {
+        UIButton *row = [UIButton buttonWithType:UIButtonTypeSystem];
+        row.frame = CGRectMake(6, 6 + i * rowH, cardW - 12, rowH - 4);
+        row.tag = i;
+        row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        UIImage *ic = [UIImage systemImageNamed:_icons[i]];
+        [row setImage:ic forState:UIControlStateNormal];
+        [row setTitle:[NSString stringWithFormat:@"  %@", _titles[i]] forState:UIControlStateNormal];
+        row.tintColor = M3Primary();
+        row.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        [row setTitleColor:M3OnSurface() forState:UIControlStateNormal];
+        row.layer.cornerRadius = 10;
+        row.backgroundColor = [UIColor clearColor];
+        UIImageView *iv = row.imageView;
+        iv.contentMode = UIViewContentModeScaleAspectFit;
+        [row addTarget:self action:@selector(rowTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [_card addSubview:row];
+    }
+
+    _card.transform = CGAffineTransformMakeScale(0.86, 0.86);
+    _card.alpha = 0;
+    _card.layer.anchorPoint = CGPointMake(1, 0);
+    _card.center = CGPointMake(x + cardW, y);
+    [UIView animateWithDuration:0.22 delay:0 usingSpringWithDamping:0.9 initialSpringVelocity:0.4
+                        options:UIViewAnimationOptionCurveEaseOut animations:^{
+        self->_card.transform = CGAffineTransformIdentity;
+        self->_card.alpha = 1;
+    } completion:nil];
+}
+
+- (void)rowTapped:(UIButton *)sender {
+    NSInteger index = sender.tag;
+    void (^pick)(NSInteger) = self.onPick;
+    [self dismissViewControllerAnimated:NO completion:^{
+        if (pick) { pick(index); }
+    }];
+}
+
+- (void)dismissSelf {
+    [UIView animateWithDuration:0.15 animations:^{
+        self->_card.alpha = 0;
+        self->_card.transform = CGAffineTransformMakeScale(0.9, 0.9);
+    } completion:^(BOOL finished) { [self dismissViewControllerAnimated:NO completion:nil]; }];
+}
+
+@end
+
 @implementation ChatListViewController
 
 - (void)viewDidLoad {
@@ -9879,6 +10092,7 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     UIButton *plus = BTN(CGRectMake(w - 54, 58, 38, 34), @"", self, @selector(plusTapped));
     [plus setImage:LGIconImage(@"plus", 20) forState:UIControlStateNormal];
     plus.tintColor = M3Primary();
+    plus.tag = 7501;
     [self.view addSubview:plus];
 
     self.searchField = FIELD(CGRectMake(20, 100, w - 40, 42), @"搜索会话或联系人", NO);
@@ -10387,22 +10601,26 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 }
 
 - (void)plusTapped {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil message:nil
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"扫一扫加入群聊" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        LGGroupScanViewController *scan = [[LGGroupScanViewController alloc] init];
-        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:scan];
-        nav.modalPresentationStyle = UIModalPresentationFullScreen;
-        [self presentViewController:nav animated:YES completion:nil];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"添加好友" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        [self addFriendTapped];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"创建群聊" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        [self newGroupTapped];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:sheet animated:YES completion:nil];
+    UIButton *button = [self.view viewWithTag:7501];
+    CGRect anchor = button ? [button convertRect:button.bounds toView:self.view] : CGRectMake(self.view.bounds.size.width - 54, 58, 38, 34);
+    LGPlusMenuViewController *menu = [[LGPlusMenuViewController alloc] init];
+    menu.anchorRect = anchor;
+    __weak typeof(self) weakSelf = self;
+    menu.onPick = ^(NSInteger index) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (index == 0) {
+            LGGroupScanViewController *scan = [[LGGroupScanViewController alloc] init];
+            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:scan];
+            nav.modalPresentationStyle = UIModalPresentationFullScreen;
+            [self_ presentViewController:nav animated:YES completion:nil];
+        } else if (index == 1) {
+            [self_ addFriendTapped];
+        } else {
+            [self_ newGroupTapped];
+        }
+    };
+    [self presentViewController:menu animated:NO completion:nil];
 }
 
 - (void)addFriendTapped {
