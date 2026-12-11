@@ -8344,6 +8344,7 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
 @interface ChatViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, PHPickerViewControllerDelegate>
 @property (nonatomic, assign) BOOL selfGroupMuted;
 @property (nonatomic, assign) BOOL stickBottom;
+@property (nonatomic, strong) NSTimer *liveTimer;
 @property (nonatomic, strong) UIButton *attachButton;
 @property (nonatomic, strong) UIButton *keyboardButton;
 @property (nonatomic, strong) UIView *attachMenu;
@@ -9455,7 +9456,12 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
 
-    [self.view addSubview:LBL(CGRectMake(24, 58, 200, 32), @"好友", 26, UIFontWeightBold, M3OnSurface())];
+    UILabel *listTitle = LBL(CGRectMake(24, 58, 200, 32), @"好友", 26, UIFontWeightBold, M3OnSurface());
+    listTitle.userInteractionEnabled = YES;
+    UILongPressGestureRecognizer *titlePress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(titleLongPressed:)];
+    titlePress.minimumPressDuration = 0.5;
+    [listTitle addGestureRecognizer:titlePress];
+    [self.view addSubview:listTitle];
 
     UIButton *addFriend = BTN(CGRectMake(w - 96, 58, 38, 34), @"", self, @selector(addFriendTapped));
     [addFriend setImage:[UIImage systemImageNamed:@"person.badge.plus"] forState:UIControlStateNormal];
@@ -9502,6 +9508,26 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [self.table addGestureRecognizer:press];
 
     [self reloadAll];
+}
+
+/* 长按左上角标题：一键全部已读 */
+- (void)titleLongPressed:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) { return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"全部已读"
+                                                                   message:@"确定把所有会话标为已读？"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSMutableDictionary *convs = [LGChatStore shared].conversations;
+        for (NSString *key in convs) {
+            NSMutableDictionary *conv = convs[key];
+            if ([conv isKindOfClass:[NSMutableDictionary class]]) { conv[@"unread"] = @0; }
+        }
+        [[LGChatStore shared] save];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+        LGToast(@"已全部标为已读");
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)rowLongPressed:(UILongPressGestureRecognizer *)g {
@@ -11047,6 +11073,8 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [self buildAttachMenu];
 
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tableTapped:)];
+    /* 不能吞掉触摸，否则 cell 的 didSelect 收不到，长文「展开」点不动 */
+    tap.cancelsTouchesInView = NO;
     [self.table addGestureRecognizer:tap];
     UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(messageLongPress:)];
     longPress.minimumPressDuration = 0.45;
@@ -11119,7 +11147,14 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     if (![[NSUserDefaults standardUserDefaults] boolForKey:@"lg.voiceTutorial"]) {
         [self showVoiceTutorial];
     }
+    /* 会话内主动补拉，别等退出再进 */
+    [self.liveTimer invalidate];
+    self.liveTimer = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer *t) {
+        if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) { return; }
+        [self syncHistoryFromServer];
+    }];
 }
+
 
 - (void)showVoiceTutorial {
     UIView *mask = [[UIView alloc] initWithFrame:self.view.bounds];
@@ -11210,6 +11245,8 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    [self.liveTimer invalidate];
+    self.liveTimer = nil;
     [self markAllRead];
     [self stopPeerTimer];
     if (self.input.text.length && ![self.convKey isEqualToString:kLGPreviewKey]) {
@@ -12982,11 +13019,8 @@ static void LGWarmupSocial(void) {
         if (!self_) { return; }
         NSString *sealed = targets.count ? LGE2ESeal(plain, STR(q[@"name"]), STR(q[@"text"]), targets) : nil;
         NSMutableDictionary *sendExtra = extra ? [extra mutableCopy] : [NSMutableDictionary dictionary];
-        if (sealed.length && q) {
-            NSMutableDictionary *q2 = [q mutableCopy];
-            [q2 removeObjectForKey:@"text"];
-            sendExtra[@"quote"] = q2;
-        }
+        /* 引用正文不再剥掉：剥了对方和自己重进会话都会变成空白 */
+        (void)sealed;
         [self_ deliverContent:plain sealed:sealed type:type extra:sendExtra displayExtra:extra];
     });
 }
@@ -13343,8 +13377,35 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     id quoteValue = message[@"quote"];
     NSDictionary *quote = [quoteValue isKindOfClass:[NSDictionary class]] ? quoteValue : nil;
     CGFloat quoteH = quote ? 32 : 0;
-    CGFloat bubbleY = top;
     CGFloat bubbleH = bubbleHeight + quoteH;
+    CGFloat bubbleY = top;
+
+    /* 引用内容长、正文短时，气泡跟着引用拉长，别把引用截成一截 */
+    NSString *preQuoteName = STR(quote[@"name"]);
+    NSString *preQuoteText = STR(quote[@"text"]);
+    BOOL quoteCanWiden = (!type.length || [type isEqualToString:@"text"]);
+    if (quote && (!preQuoteText.length || !preQuoteName.length)) {
+        NSString *qid = STR(quote[@"id"]);
+        for (NSDictionary *src in self.messages) {
+            if (!qid.length || ![STR(src[@"id"]) isEqualToString:qid]) { continue; }
+            if (!preQuoteText.length) { preQuoteText = LGPreviewText(src); }
+            if (!preQuoteName.length) { preQuoteName = STR(src[@"from_name"]); }
+            break;
+        }
+        if (!preQuoteText.length || !preQuoteName.length) {
+            NSDictionary *idx = LGQuoteIndexLookup(qid);
+            if (!preQuoteText.length) { preQuoteText = STR(idx[@"text"]); }
+            if (!preQuoteName.length) { preQuoteName = STR(idx[@"name"]); }
+        }
+    }
+    if (quote && quoteCanWiden) {
+        NSString *shownQuote = preQuoteName.length ? [NSString stringWithFormat:@"%@：%@", preQuoteName, preQuoteText ?: @""] : (preQuoteText ?: @"");
+        UIFont *qf = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+        CGFloat qw = ceil([shownQuote sizeWithAttributes:@{NSFontAttributeName: qf}].width) + 30;
+        CGFloat bubbleMax = MIN(280, width - 112);
+        if (qw > bubbleWidth) { bubbleWidth = MIN(bubbleMax, qw); }
+    }
+    x = mine ? (width - rightPad - bubbleWidth) : 56;
     cell.bubble.frame = CGRectMake(x, bubbleY, bubbleWidth, bubbleH);
     if (quote) {
         cell.quoteView.hidden = NO;
@@ -13354,23 +13415,8 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         UIView *accent = [cell.quoteView viewWithTag:8800];
         accent.frame = CGRectMake(0, 0, 3, 26);
         UILabel *ql = (UILabel *)[cell.quoteView viewWithTag:8801];
-        NSString *qname = STR(quote[@"name"]);
-        NSString *qtext = STR(quote[@"text"]);
-        /* 群聊里引用只带了 id，正文被剥掉了，回查原消息补上 */
-        if (!qtext.length) {
-            NSString *qid = STR(quote[@"id"]);
-            for (NSDictionary *src in self.messages) {
-                if (!qid.length || ![STR(src[@"id"]) isEqualToString:qid]) { continue; }
-                qtext = LGPreviewText(src);
-                if (!qname.length) { qname = STR(src[@"from_name"]); }
-                break;
-            }
-        }
-        if (!qtext.length || !qname.length) {
-            NSDictionary *idx = LGQuoteIndexLookup(STR(quote[@"id"]));
-            if (!qtext.length) { qtext = STR(idx[@"text"]); }
-            if (!qname.length) { qname = STR(idx[@"name"]); }
-        }
+        NSString *qname = preQuoteName;
+        NSString *qtext = preQuoteText;
         if (!qtext.length) { qtext = @"[消息]"; }
         ql.text = qname.length ? [NSString stringWithFormat:@"%@：%@", qname, qtext] : qtext;
         ql.frame = CGRectMake(9, 1, bubbleWidth - 30, 24);
@@ -13514,7 +13560,8 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         CGFloat cAv = 40;
         cell.cardAvatar.hidden = NO;
         cell.cardInitial.hidden = NO;
-        cell.cardAvatar.frame = CGRectMake(x + 14, bubbleY + 13 + quoteH, cAv, cAv);
+        /* 头像挂在 bubble 上，坐标要相对 bubble，否则会再叠加一次气泡位移 */
+        cell.cardAvatar.frame = CGRectMake(14, 13 + quoteH, cAv, cAv);
         cell.cardAvatar.layer.cornerRadius = groupCard ? 12 : cAv / 2;
         cell.cardAvatar.layer.cornerCurve = kCACornerCurveContinuous;
         cell.cardInitial.frame = cell.cardAvatar.frame;
