@@ -6157,15 +6157,42 @@ static NSString *LGContentWithoutTags(NSString *content) {
     [self.view addSubview:scroll];
 
     NSArray *items = [self featureItems];
-    CGFloat y = 8;
+    NSDictionary *groupOf = @{
+        @"我的资料": @"账号", @"好友": @"账号",
+        @"每日签到": @"互动", @"公告": @"互动", @"黑名单": @"互动",
+        @"更换字体": @"外观与数据", @"相册与存储空间": @"外观与数据",
+        @"修改密码": @"安全与关于", @"绑定邮箱": @"安全与关于", @"应用锁": @"安全与关于",
+        @"关于": @"更多", @"自动更新": @"更多"
+    };
+    CGFloat w2 = w - 32;
+    CGFloat y = 10;
+    NSString *lastGroup = nil;
+    UIView *card = nil;
+    CGFloat cardTop = 0, cardH = 0;
     for (NSDictionary *item in items) {
-        UIControl *row = [[UIControl alloc] initWithFrame:CGRectMake(16, y, w - 32, 60)];
-        row.backgroundColor = M3Container();
-        row.layer.cornerRadius = 18;
-        row.layer.cornerCurve = kCACornerCurveContinuous;
+        NSString *g = groupOf[STR(item[@"title"])];
+        if (!g.length) { continue; }
+        if (!card || ![g isEqualToString:lastGroup]) {
+            if (card) { y += 14; }
+            UILabel *hdr = LBL(CGRectMake(24, y, w - 48, 18), g, 11.5, UIFontWeightMedium, M3Variant());
+            [scroll addSubview:hdr];
+            y += 22;
+            card = [[UIView alloc] initWithFrame:CGRectMake(16, y, w2, 0)];
+            card.backgroundColor = M3Container();
+            card.layer.cornerRadius = 20;
+            card.layer.cornerCurve = kCACornerCurveContinuous;
+            card.clipsToBounds = YES;
+            [scroll addSubview:card];
+            cardTop = y;
+            cardH = 0;
+            lastGroup = g;
+        }
+        CGFloat rowY = cardH;
+        UIControl *row = [[UIControl alloc] initWithFrame:CGRectMake(0, rowY, w2, 60)];
+        row.backgroundColor = [UIColor clearColor];
         row.tag = [items indexOfObject:item];
         [row addTarget:self action:@selector(featureRowTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [scroll addSubview:row];
+        [card addSubview:row];
 
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(14, 14, 32, 32)];
         icon.image = [UIImage systemImageNamed:STR(item[@"symbol"])];
@@ -6173,18 +6200,25 @@ static NSString *LGContentWithoutTags(NSString *content) {
         icon.contentMode = UIViewContentModeScaleAspectFit;
         [row addSubview:icon];
 
-        UILabel *title = LBL(CGRectMake(58, 12, w - 140, 22), LGT(STR(item[@"title"])), 15, UIFontWeightSemibold, M3OnSurface());
+        UILabel *title = LBL(CGRectMake(58, 12, w2 - 110, 22), LGT(STR(item[@"title"])), 15, UIFontWeightSemibold, M3OnSurface());
         [row addSubview:title];
-        UILabel *desc = LBL(CGRectMake(58, 32, w - 140, 18), LGT(STR(item[@"desc"])), 12, UIFontWeightRegular, M3Variant());
+        UILabel *desc = LBL(CGRectMake(58, 32, w2 - 110, 18), LGT(STR(item[@"desc"])), 12, UIFontWeightRegular, M3Variant());
         [row addSubview:desc];
 
-        UIImageView *arrow = [[UIImageView alloc] initWithFrame:CGRectMake(w - 52, 22, 16, 16)];
+        UIImageView *arrow = [[UIImageView alloc] initWithFrame:CGRectMake(w2 - 34, 22, 16, 16)];
         arrow.image = [UIImage systemImageNamed:@"chevron.right"];
         arrow.tintColor = M3Variant();
         [row addSubview:arrow];
 
-        y += 68;
+        cardH += 60;
+        if (rowY > 0) {
+            UIView *line = [[UIView alloc] initWithFrame:CGRectMake(58, rowY, w2 - 58, 0.5)];
+            line.backgroundColor = [M3Variant() colorWithAlphaComponent:0.16];
+            [card addSubview:line];
+        }
+        card.frame = CGRectMake(16, cardTop, w2, cardH);
     }
+    y = cardTop + cardH;
     scroll.contentSize = CGSizeMake(w, y + 20);
 
     /* 退出登录固定在最下面，永远看得见 */
@@ -11569,15 +11603,15 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     self.audioTime.hidden = !isAudio;
     self.textLabel2.hidden = isAudio;
     if (!isAudio) {
-        self.bubble.layer.cornerRadius = 12;
+        self.bubble.layer.cornerRadius = 20;
         self.bubble.clipsToBounds = NO;
         return;
     }
-    self.bubble.layer.cornerRadius = 12;
+    self.bubble.layer.cornerRadius = 20;
     self.bubble.clipsToBounds = YES;
     self.bubble.backgroundColor = [UIColor clearColor];
     self.audioGradient.frame = self.bubble.bounds;
-    self.audioGradient.cornerRadius = 11;
+    self.audioGradient.cornerRadius = 19;
     /* 简约风：和文字气泡同色，不再用彩色渐变 */
     UIColor *flat = mine ? M3BubbleMine() : M3BubbleOther();
     self.audioGradient.colors = @[(id)flat.CGColor, (id)flat.CGColor];
@@ -11681,7 +11715,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     [self.contentView addSubview:self.roleBadge];
 
     self.bubble = [[UIView alloc] initWithFrame:CGRectZero];
-    self.bubble.layer.cornerRadius = 18;
+    self.bubble.layer.cornerRadius = 22;
     self.bubble.layer.cornerCurve = kCACornerCurveContinuous;
     [self.contentView addSubview:self.bubble];
 
@@ -11998,7 +12032,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     [self.typingBar addSubview:typingText];
 
     UIButton *back = BTN(CGRectMake(10, 52, 40, 40), @"", self, @selector(backTapped));
-    [back setImage:LGIconImage(@"chevron.left", 22) forState:UIControlStateNormal];
+    [back setImage:LGIconImage(@"chevron.left", 25) forState:UIControlStateNormal];
     back.tintColor = M3Primary();
     [header addSubview:back];
 
@@ -12023,13 +12057,13 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     BOOL isDirect = [STR(conv[@"type"]) isEqualToString:@"u"] && self.peerUid > 0;
     if (!isDirect) {
         UIButton *search = BTN(CGRectMake(w - 96, 52, 42, 40), @"", self, @selector(searchChatTapped));
-        [search setImage:LGIconImage(@"magnifyingglass", 19) forState:UIControlStateNormal];
+        [search setImage:LGIconImage(@"magnifyingglass", 22) forState:UIControlStateNormal];
         search.tintColor = M3Primary();
         [header addSubview:search];
     }
     CGFloat moreX = (w - 54);
     UIButton *more = BTN(CGRectMake(moreX, 52, 42, 40), @"", self, @selector(moreTapped));
-    [more setImage:LGIconImage(@"ellipsis", 20) forState:UIControlStateNormal];
+    [more setImage:LGIconImage(@"ellipsis", 23) forState:UIControlStateNormal];
     more.tintColor = M3Primary();
     [header addSubview:more];
 
@@ -12154,7 +12188,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     [composer addSubview:self.keyboardButton];
 
     self.sendButton = BTN(CGRectMake(w - 24 - 50, 3, 42, 42), @"", self, @selector(sendTapped));
-    [self.sendButton setImage:LGIconImage(@"arrow.up", 17) forState:UIControlStateNormal];
+    [self.sendButton setImage:LGIconImage(@"arrow.up", 20) forState:UIControlStateNormal];
     self.sendButton.tintColor = [UIColor whiteColor];
     self.sendButton.backgroundColor = M3Primary();
     self.sendButton.layer.cornerRadius = 21;
@@ -13872,6 +13906,9 @@ static void LGWarmupSocial(void) {
 
 - (void)closeAttachMenu {
     self.attachMenu.hidden = YES;
+    [UIView animateWithDuration:0.18 animations:^{
+        self.attachButton.transform = CGAffineTransformIdentity;
+    }];
 }
 
 - (void)updateSendState {
@@ -13886,6 +13923,13 @@ static void LGWarmupSocial(void) {
     self.attachMenu.hidden = NO;
     [self.view bringSubviewToFront:self.attachMenu];
     [self layoutChrome];
+    self.attachMenu.alpha = 0.0;
+    self.attachMenu.transform = CGAffineTransformMakeTranslation(0, 14);
+    [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        self.attachMenu.alpha = 1.0;
+        self.attachMenu.transform = CGAffineTransformIdentity;
+        self.attachButton.transform = CGAffineTransformMakeRotation(M_PI / 4);
+    } completion:nil];
 }
 
 - (void)_unusedAttachTapped {
@@ -14430,7 +14474,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.cardAvatar.image = nil;
     for (NSInteger tag = 8850; tag <= 8858; tag++) { [[cell.contentView viewWithTag:tag] setHidden:YES]; }
     cell.bubble.layer.borderWidth = 0;
-    cell.bubble.layer.cornerRadius = 18;
+    cell.bubble.layer.cornerRadius = 22;
     cell.textLabel2.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
     cell.textLabel2.numberOfLines = 0;
     cell.textLabel2.textAlignment = NSTextAlignmentLeft;
@@ -14758,9 +14802,9 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.bubble.layer.borderColor = [M3Variant() colorWithAlphaComponent:0.18].CGColor;
 
         CGFloat cy = bubbleY + quoteH;
-        cName.frame = CGRectMake(x + 68, cy + 13, cInnerW - 68 - 26, 20);
+        cName.frame = CGRectMake(x + 68, cy + 16, cInnerW - 68 - 26, 20);
         cName.text = cardName;
-        cTag.frame = CGRectMake(x + 68, cy + 35, cInnerW - 68 - 26, 15);
+        cTag.frame = CGRectMake(x + 68, cy + 37, cInnerW - 68 - 26, 15);
         cTag.text = cardSub;
         cArrow.frame = CGRectMake(x + bubbleWidth - 27, cy + 20, 14, 22);
         if (cardDesc.length) {
@@ -14826,11 +14870,9 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.onPat = ^{ [weakSelfPat patAtIndex:indexPath.row]; };
     BOOL imageMsg = [type isEqualToString:@"image"];
     if (imageMsg) {
-        cell.replyBar.hidden = NO;
-        cell.replyBar.frame = CGRectMake(x, bubbleY + bubbleH + 17, MIN(260, width - x - 16), 32);
-        __weak typeof(self) weakSelf = self;
-        cell.onImageEmoji = ^(NSString *emoji) { [weakSelf reactToMessageAtIndex:indexPath.row emoji:emoji]; };
-        cell.onImageReply = ^{ [weakSelf replyToImageAtIndex:indexPath.row]; };
+        cell.replyBar.hidden = YES;
+        cell.onImageEmoji = nil;
+        cell.onImageReply = nil;
     } else {
         cell.onImageEmoji = nil;
         cell.onImageReply = nil;
@@ -18752,9 +18794,8 @@ static void LGRequestReload(void) {
 - (void)applyTheme:(NSInteger)theme {
     [[NSUserDefaults standardUserDefaults] setInteger:theme forKey:@"lg.theme"];
     [[NSUserDefaults standardUserDefaults] synchronize];
-    UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
-    if (theme == 1) { style = UIUserInterfaceStyleLight; }
-    else if (theme == 2) { style = UIUserInterfaceStyleDark; }
+    UIUserInterfaceStyle style = UIUserInterfaceStyleLight;
+    if (theme == 2) { style = UIUserInterfaceStyleDark; }
     for (UIWindow *window in [UIApplication sharedApplication].windows) {
         window.overrideUserInterfaceStyle = style;
     }
@@ -25209,8 +25250,7 @@ static void LGCrashHandler(NSException *e) {
     }
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     NSInteger theme = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
-    self.window.overrideUserInterfaceStyle = (theme == 1) ? UIUserInterfaceStyleLight
-                                        : (theme == 2) ? UIUserInterfaceStyleDark : UIUserInterfaceStyleUnspecified;
+    self.window.overrideUserInterfaceStyle = (theme == 2) ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
     self.window.semanticContentAttribute = [LGLanguage() isEqualToString:@"ar"]
         ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
     SplashViewController *splash = [[SplashViewController alloc] init];
