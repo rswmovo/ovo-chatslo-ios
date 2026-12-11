@@ -11603,15 +11603,15 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     self.audioTime.hidden = !isAudio;
     self.textLabel2.hidden = isAudio;
     if (!isAudio) {
-        self.bubble.layer.cornerRadius = 20;
+        self.bubble.layer.cornerRadius = 16;
         self.bubble.clipsToBounds = NO;
         return;
     }
-    self.bubble.layer.cornerRadius = 20;
+    self.bubble.layer.cornerRadius = 21;
     self.bubble.clipsToBounds = YES;
     self.bubble.backgroundColor = [UIColor clearColor];
     self.audioGradient.frame = self.bubble.bounds;
-    self.audioGradient.cornerRadius = 19;
+    self.audioGradient.cornerRadius = 21;
     /* 简约风：和文字气泡同色，不再用彩色渐变 */
     UIColor *flat = mine ? M3BubbleMine() : M3BubbleOther();
     self.audioGradient.colors = @[(id)flat.CGColor, (id)flat.CGColor];
@@ -11715,7 +11715,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     [self.contentView addSubview:self.roleBadge];
 
     self.bubble = [[UIView alloc] initWithFrame:CGRectZero];
-    self.bubble.layer.cornerRadius = 22;
+    self.bubble.layer.cornerRadius = 16;
     self.bubble.layer.cornerCurve = kCACornerCurveContinuous;
     [self.contentView addSubview:self.bubble];
 
@@ -13907,7 +13907,7 @@ static void LGWarmupSocial(void) {
 - (void)closeAttachMenu {
     self.attachMenu.hidden = YES;
     [UIView animateWithDuration:0.18 animations:^{
-        self.attachButton.transform = CGAffineTransformIdentity;
+        self.attachButton.imageView.transform = CGAffineTransformIdentity;
     }];
 }
 
@@ -13928,7 +13928,7 @@ static void LGWarmupSocial(void) {
     [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
         self.attachMenu.alpha = 1.0;
         self.attachMenu.transform = CGAffineTransformIdentity;
-        self.attachButton.transform = CGAffineTransformMakeRotation(M_PI / 4);
+        self.attachButton.imageView.transform = CGAffineTransformMakeRotation(M_PI / 4);
     } completion:nil];
 }
 
@@ -14400,7 +14400,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     if ([type isEqualToString:@"more"]) { return 46; }
     if ([type isEqualToString:@"dice"]) { return 126 + extra + quoteH; }
     if ([type isEqualToString:@"sticker"]) { return 126 + extra + quoteH; }
-    if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) { return 176 + extra + quoteH + ([type isEqualToString:@"image"] ? 38 : 0); }
+    if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) { return 176 + extra + quoteH; }
     if ([type isEqualToString:@"card"]) {
         NSDictionary *c0 = [message[@"card"] isKindOfClass:[NSDictionary class]] ? message[@"card"] : nil;
         return (STR(c0[@"desc"]).length ? 121 : 105) + extra + quoteH + top + 16;
@@ -14474,7 +14474,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.cardAvatar.image = nil;
     for (NSInteger tag = 8850; tag <= 8858; tag++) { [[cell.contentView viewWithTag:tag] setHidden:YES]; }
     cell.bubble.layer.borderWidth = 0;
-    cell.bubble.layer.cornerRadius = 22;
+    cell.bubble.layer.cornerRadius = 16;
     cell.textLabel2.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
     cell.textLabel2.numberOfLines = 0;
     cell.textLabel2.textAlignment = NSTextAlignmentLeft;
