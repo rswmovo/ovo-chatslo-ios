@@ -7120,6 +7120,22 @@ static void LGPlayForumAudio(NSString *raw) {
     }] resume];
 }
 
+/* 论坛语音：只负责把音频拿下来，播放与进度交给页面 */
+static void LGLoadForumAudio(NSString *raw, void (^done)(AVAudioPlayer *player)) {
+    NSString *url = LGShareURL(AbsoluteURL(raw));
+    if (!url.length) { if (done) { done(nil); } return; }
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    [session setCategory:AVAudioSessionCategoryPlayback withOptions:0 error:nil];
+    [session setActive:YES error:nil];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    NSString *ck = LGCookieHeader();
+    if (ck.length) { [req setValue:ck forHTTPHeaderField:@"Cookie"]; }
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *error) {
+        AVAudioPlayer *player = data.length ? [[AVAudioPlayer alloc] initWithData:data error:nil] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ if (done) { done(player); } });
+    }] resume];
+}
+
 @interface ForumDetailViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) NSDictionary *post;
 @property (nonatomic, strong) NSMutableArray *replies;
@@ -7138,6 +7154,9 @@ static void LGPlayForumAudio(NSString *raw) {
 @property (nonatomic, strong) NSMutableArray *rows;
 @property (nonatomic, strong) NSMutableSet *expanded;
 @property (nonatomic, copy) void (^onChanged)(void);
+@property (nonatomic, strong) AVAudioPlayer *replyPlayer;
+@property (nonatomic, strong) NSTimer *replyTick;
+@property (nonatomic, weak) UIView *replyVoiceBox;
 - (instancetype)initWithPost:(NSDictionary *)post;
 @end
 
@@ -8041,21 +8060,40 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         if (dur <= 0) { dur = [reply[@"vdur"] doubleValue]; }
         if (dur <= 0) { dur = [reply[@"audio_duration"] doubleValue]; }
         if (dur <= 0) { dur = [reply[@"duration"] doubleValue]; }
-        UIButton *voice = [UIButton buttonWithType:UIButtonTypeSystem];
         double secsD = dur > 0 ? ceil(dur) : 0;
         if (secsD < 1) { secsD = 1; }
-        NSString *title = dur > 0 ? [NSString stringWithFormat:@"▶  语音 %.0f″", secsD] : @"▶  语音";
-        CGFloat voiceW = MIN(textW, MAX(96, 76 + secsD * 3.2));
-        voice.frame = CGRectMake(textX, 42 + textH + 4, voiceW, 32);
-        voice.backgroundColor = M3High();
-        voice.layer.cornerRadius = 16;
-        voice.layer.cornerCurve = kCACornerCurveContinuous;
-        voice.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-        [voice setTitle:title forState:UIControlStateNormal];
-        [voice setTitleColor:M3Primary() forState:UIControlStateNormal];
-        voice.accessibilityIdentifier = audioURL;
-        [voice addTarget:self action:@selector(playReplyVoice:) forControlEvents:UIControlEventTouchUpInside];
-        [cell.contentView addSubview:voice];
+        CGFloat voiceW = MIN(textW, MAX(132, 96 + secsD * 3.2));
+        UIView *voiceBox = [[UIView alloc] initWithFrame:CGRectMake(textX, 42 + textH + 4, voiceW, 38)];
+        voiceBox.backgroundColor = M3High();
+        voiceBox.layer.cornerRadius = 19;
+        voiceBox.layer.cornerCurve = kCACornerCurveContinuous;
+        voiceBox.tag = indexPath.row;
+        voiceBox.userInteractionEnabled = YES;
+        [voiceBox addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(playReplyVoiceView:)]];
+
+        UIImageView *playIcon = [[UIImageView alloc] initWithFrame:CGRectMake(11, 10, 18, 18)];
+        playIcon.image = [UIImage systemImageNamed:@"play.fill"];
+        playIcon.tintColor = M3Primary();
+        playIcon.contentMode = UIViewContentModeScaleAspectFit;
+        playIcon.tag = 9101;
+        [voiceBox addSubview:playIcon];
+
+        UILabel *timeLab = LBL(CGRectMake(33, 9, 58, 20), (dur > 0 ? [NSString stringWithFormat:@"%.0f″", secsD] : @"语音"),
+                               12, UIFontWeightSemibold, M3Primary());
+        timeLab.tag = 9102;
+        [voiceBox addSubview:timeLab];
+
+        UIView *barsBox = [[UIView alloc] initWithFrame:CGRectMake(voiceW - 40, 8, 28, 22)];
+        barsBox.tag = 9103;
+        [voiceBox addSubview:barsBox];
+        CGFloat barH[6] = {10, 16, 20, 13, 18, 11};
+        for (NSInteger i = 0; i < 6; i++) {
+            UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(i * 4.4, 22 - barH[i], 2.6, barH[i])];
+            bar.backgroundColor = [M3Primary() colorWithAlphaComponent:0.65];
+            bar.layer.cornerRadius = 1.3;
+            [barsBox addSubview:bar];
+        }
+        [cell.contentView addSubview:voiceBox];
     }
 
     BOOL liked = [reply[@"liked"] boolValue];
@@ -8262,6 +8300,102 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     viewer.modalPresentationStyle = UIModalPresentationFullScreen;
     viewer.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     [self presentViewController:viewer animated:YES completion:nil];
+}
+
+- (void)playReplyVoiceView:(UITapGestureRecognizer *)tap {
+    UIView *box = tap.view;
+    NSInteger row = box.tag;
+    if (row < 0 || row >= (NSInteger)self.rows.count) { return; }
+    NSDictionary *reply = self.rows[row][@"reply"];
+    NSString *url = LGForumReplyAudioURL(reply);
+    if (!url.length) { return; }
+
+    /* 同一段语音再点一下 = 停止 */
+    if (self.replyVoiceBox == box && self.replyPlayer && self.replyPlayer.playing) {
+        [self stopReplyVoicePlayback];
+        return;
+    }
+    [self stopReplyVoicePlayback];
+    self.replyVoiceBox = box;
+    box.layer.borderWidth = 1.2;
+    box.layer.borderColor = M3Primary().CGColor;
+    UILabel *loading = [box viewWithTag:9102];
+    loading.text = @"加载中";
+
+    __weak typeof(self) weakSelf = self;
+    LGLoadForumAudio(url, ^(AVAudioPlayer *player) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        UIView *target = self_.replyVoiceBox;
+        if (!player) {
+            UILabel *fail = [target viewWithTag:9102];
+            NSDictionary *r = (row < (NSInteger)self_.rows.count) ? self_.rows[row][@"reply"] : nil;
+            double d = [r[@"vdur"] doubleValue];
+            fail.text = d > 0 ? [NSString stringWithFormat:@"%.0f″", ceil(d)] : @"语音";
+            target.layer.borderWidth = 0;
+            self_.replyVoiceBox = nil;
+            LGToast(@"语音加载失败");
+            return;
+        }
+        self_.replyPlayer = player;
+        [player play];
+        UIImageView *ic = [target viewWithTag:9101];
+        ic.image = [UIImage systemImageNamed:@"pause.fill"];
+
+        self_.replyTick = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+            typeof(self) s2 = weakSelf;
+            if (!s2 || !s2.replyPlayer) { [t invalidate]; return; }
+            AVAudioPlayer *p = s2.replyPlayer;
+            UIView *vb = s2.replyVoiceBox;
+            if (!vb) { [t invalidate]; return; }
+            double dur = p.duration > 0 ? p.duration : 0;
+            UILabel *lab = [vb viewWithTag:9102];
+            lab.text = dur > 0 ? [NSString stringWithFormat:@"%.0f/%.0f″", p.currentTime, dur]
+                               : [NSString stringWithFormat:@"%.0f″", p.currentTime];
+            UIView *bars = [vb viewWithTag:9103];
+            NSArray *baseHeights = @[@10, @16, @20, @13, @18, @11];
+            for (NSInteger i = 0; i < (NSInteger)bars.subviews.count; i++) {
+                UIView *bar = bars.subviews[i];
+                CGFloat base = [baseHeights[i % 6] doubleValue];
+                CGFloat k = 0.5 + 0.5 * fabs(sin(p.currentTime * 6.0 + i * 0.75));
+                CGFloat hh = MAX(4, base * k);
+                bar.frame = CGRectMake(bar.frame.origin.x, 22 - hh, bar.frame.size.width, hh);
+            }
+            if (!p.playing) { [s2 stopReplyVoicePlayback]; }
+        }];
+    });
+}
+
+- (void)stopReplyVoicePlayback {
+    [self.replyTick invalidate];
+    self.replyTick = nil;
+    [self.replyPlayer stop];
+    self.replyPlayer = nil;
+    UIView *box = self.replyVoiceBox;
+    if (!box) { return; }
+    box.layer.borderWidth = 0;
+    UIImageView *ic = [box viewWithTag:9101];
+    ic.image = [UIImage systemImageNamed:@"play.fill"];
+    NSInteger row = box.tag;
+    double dur = 0;
+    if (row >= 0 && row < (NSInteger)self.rows.count) {
+        NSDictionary *r = self.rows[row][@"reply"];
+        id araw = r[@"audio"];
+        if ([araw isKindOfClass:[NSDictionary class]]) { dur = [((NSDictionary *)araw)[@"duration"] doubleValue]; }
+        if (dur <= 0) { dur = [r[@"vdur"] doubleValue]; }
+        if (dur <= 0) { dur = [r[@"audio_duration"] doubleValue]; }
+        if (dur <= 0) { dur = [r[@"duration"] doubleValue]; }
+    }
+    UILabel *lab = [box viewWithTag:9102];
+    lab.text = dur > 0 ? [NSString stringWithFormat:@"%.0f″", ceil(dur)] : @"语音";
+    UIView *bars = [box viewWithTag:9103];
+    NSArray *baseHeights = @[@10, @16, @20, @13, @18, @11];
+    for (NSInteger i = 0; i < (NSInteger)bars.subviews.count; i++) {
+        CGFloat base = [baseHeights[i % 6] doubleValue];
+        UIView *bar = bars.subviews[i];
+        bar.frame = CGRectMake(bar.frame.origin.x, 22 - base, bar.frame.size.width, base);
+    }
+    self.replyVoiceBox = nil;
 }
 
 - (void)playReplyVoice:(UIButton *)sender {
@@ -12894,7 +13028,7 @@ static void LGWarmupSocial(void) {
         [actions addObject:@"转发"];
         [actions addObject:@"删除本条"];
         [actions addObject:@"多选删除"];
-        if (mine && [type isEqualToString:@"text"] && !STR(message[@"pending"]).length && age <= 86400) {
+        if (mine && [type isEqualToString:@"text"]) {
             [actions addObject:@"修改"];
         }
         if (mine && ![message[@"pending"] boolValue]) { [actions addObject:@"撤回"]; }
