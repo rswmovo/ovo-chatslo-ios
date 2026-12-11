@@ -6198,7 +6198,6 @@ static NSString *LGContentWithoutTags(NSString *content) {
 - (NSArray *)featureItems {
     NSMutableArray *items = [@[
         @{@"title": @"我的资料", @"desc": @"昵称、头像、签名", @"symbol": @"person.crop.circle", @"cls": @"ProfileEditViewController"},
-        @{@"title": @"发布动态", @"desc": @"发一条动态", @"symbol": @"square.and.arrow.up", @"cls": @"PublishViewController"},
         @{@"title": @"好友", @"desc": @"好友房与新的好友请求", @"symbol": @"person.2.fill", @"cls": @"AddFriendViewController"},
         @{@"title": @"每日签到", @"desc": @"签到与排行榜", @"symbol": @"checkmark.seal", @"cls": @"CheckinViewController"},
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
@@ -16206,7 +16205,6 @@ static void LGUploadImageProgress(UIImage *image, void (^progress)(double), void
 
 - (NSArray *)entries {
     return @[
-        @{@"title": @"发布动态和视频", @"desc": @"/moments 发布，含图片、视频、可见范围", @"cls": @"PublishViewController"},
         @{@"title": @"我的资料", @"desc": @"昵称、头像、签名（/profile）", @"cls": @"ProfileEditViewController"},
         @{@"title": @"公告", @"desc": @"/announcement，管理员可发布", @"cls": @"AnnouncementViewController"},
         @{@"title": @"每日签到", @"desc": @"签到、连续天数、排行榜", @"cls": @"CheckinViewController"},
@@ -24890,11 +24888,7 @@ static void LGCrashHandler(NSException *e) {
     if ([root isKindOfClass:[MainTabController class]]) {
         MainTabController *tab = (MainTabController *)root;
         if ([type hasSuffix:@".ai"]) { [tab switchTo:2]; }
-        else if ([type hasSuffix:@".publish"]) {
-            [tab switchTo:0];
-            UIViewController *page = [[PublishViewController alloc] init];
-            [tab.chatNav pushViewController:page animated:YES];
-        } else { [tab switchTo:0]; }
+        else { [tab switchTo:0]; }
         completionHandler(YES);
         return;
     }
