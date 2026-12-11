@@ -24686,6 +24686,120 @@ void LGAppLockPresentIfNeeded(void) {
 
 @end
 
+/* ================= 崩溃日志：捕获 + 下次启动自绘展示 ================= */
+static NSString *LGCrashLogPath(void) {
+    NSString *dir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    if (!dir.length) { dir = NSTemporaryDirectory(); }
+    return [dir stringByAppendingPathComponent:@"ovo_crash.log"];
+}
+
+static void LGCrashHandler(NSException *e) {
+    @try {
+        NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
+        NSString *ver = STR(info[@"CFBundleShortVersionString"]);
+        NSString *build = STR(info[@"CFBundleVersion"]);
+        NSString *text = [NSString stringWithFormat:
+                          @"时间：%@\n异常：%@\n原因：%@\n版本：%@ (%@)\n系统：%@ %@\n\n调用栈：\n%@",
+                          [NSDate date], e.name ?: @"Unknown", e.reason ?: @"-",
+                          ver, build, [[UIDevice currentDevice] systemName],
+                          [[UIDevice currentDevice] systemVersion],
+                          [[e callStackSymbols] componentsJoinedByString:@"\n"]];
+        [text writeToFile:LGCrashLogPath() atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    } @catch (NSException *ignored) {}
+}
+
+@interface LGCrashLogViewController : UIViewController
+@property (nonatomic, copy) NSString *logText;
+@end
+
+@implementation LGCrashLogViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.55];
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+    CGFloat cardW = w - 40;
+    CGFloat cardH = MIN(560, h - 120);
+
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(20, (h - cardH) / 2, cardW, cardH)];
+    card.backgroundColor = M3Surface();
+    card.layer.cornerRadius = 24;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.layer.shadowColor = [UIColor blackColor].CGColor;
+    card.layer.shadowOpacity = 0.28;
+    card.layer.shadowRadius = 28;
+    card.layer.shadowOffset = CGSizeMake(0, 14);
+    [self.view addSubview:card];
+
+    UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(22, 22, 34, 34)];
+    icon.image = [UIImage systemImageNamed:@"exclamationmark.triangle.fill"];
+    icon.tintColor = [UIColor systemRedColor];
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    [card addSubview:icon];
+
+    UILabel *title = LBL(CGRectMake(66, 20, cardW - 88, 24), @"上次崩溃了", 19, UIFontWeightBold, M3OnSurface());
+    [card addSubview:title];
+    UILabel *sub = LBL(CGRectMake(66, 44, cardW - 88, 18), @"日志留在本机，复制发给我就能定位", 12, UIFontWeightRegular, M3Variant());
+    [card addSubview:sub];
+
+    UIButton *closeTop = [UIButton buttonWithType:UIButtonTypeSystem];
+    closeTop.frame = CGRectMake(cardW - 46, 18, 30, 30);
+    [closeTop setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+    closeTop.tintColor = M3Variant();
+    [closeTop addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:closeTop];
+
+    CGFloat textY = 78;
+    CGFloat btnH = 48;
+    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(18, textY, cardW - 36, cardH - textY - btnH - 34)];
+    tv.text = self.logText ?: @"";
+    tv.editable = NO;
+    tv.selectable = YES;
+    tv.backgroundColor = M3High();
+    tv.textColor = M3OnSurface();
+    tv.font = [UIFont fontWithName:@"Menlo" size:11.0] ?: [UIFont systemFontOfSize:11];
+    tv.layer.cornerRadius = 12;
+    tv.layer.cornerCurve = kCACornerCurveContinuous;
+    tv.textContainerInset = UIEdgeInsetsMake(10, 10, 10, 10);
+    [card addSubview:tv];
+
+    CGFloat by = cardH - btnH - 18;
+    UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
+    copy.frame = CGRectMake(18, by, (cardW - 46) / 2, btnH);
+    copy.backgroundColor = M3Primary();
+    copy.layer.cornerRadius = 16;
+    copy.layer.cornerCurve = kCACornerCurveContinuous;
+    [copy setTitle:@"复制日志" forState:UIControlStateNormal];
+    [copy setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    copy.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [copy addTarget:self action:@selector(copyTapped) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:copy];
+
+    UIButton *ok = [UIButton buttonWithType:UIButtonTypeSystem];
+    ok.frame = CGRectMake(28 + (cardW - 46) / 2, by, (cardW - 46) / 2, btnH);
+    ok.backgroundColor = M3High();
+    ok.layer.cornerRadius = 16;
+    ok.layer.cornerCurve = kCACornerCurveContinuous;
+    [ok setTitle:@"知道了" forState:UIControlStateNormal];
+    [ok setTitleColor:M3OnSurface() forState:UIControlStateNormal];
+    ok.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [ok addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:ok];
+}
+
+- (void)copyTapped {
+    [UIPasteboard generalPasteboard].string = self.logText ?: @"";
+    LGToast(@"日志已复制");
+}
+
+- (void)closeTapped {
+    [[NSFileManager defaultManager] removeItemAtPath:LGCrashLogPath() error:NULL];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+@end
+
 @implementation AppDelegate
 
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
@@ -24814,8 +24928,26 @@ void LGAppLockPresentIfNeeded(void) {
         LGAppLockPresentIfNeeded();
     });
     if (!LGLegalAgreed()) { [self showLegalGate]; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self showCrashLogIfNeeded];
+    });
     [LGAPI get:@"/health" completion:^(NSDictionary *json, NSError *error) { }];
     return YES;
+}
+
+- (void)showCrashLogIfNeeded {
+    static BOOL shown = NO;
+    if (shown) { return; }
+    NSString *text = [NSString stringWithContentsOfFile:LGCrashLogPath() encoding:NSUTF8StringEncoding error:NULL];
+    if (!text.length) { return; }
+    UIViewController *root = self.window.rootViewController;
+    if (!root || root.presentedViewController) { return; }
+    shown = YES;
+    LGCrashLogViewController *page = [[LGCrashLogViewController alloc] init];
+    page.logText = text;
+    page.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    page.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    [root presentViewController:page animated:YES completion:nil];
 }
 
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options {
@@ -27159,6 +27291,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 
 int main(int argc, char *argv[]) {
     @autoreleasepool {
+        NSSetUncaughtExceptionHandler(&LGCrashHandler);
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class]));
     }
 }
