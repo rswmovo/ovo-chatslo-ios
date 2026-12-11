@@ -13424,10 +13424,10 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.bubble.hidden = YES;
         cell.textLabel2.hidden = YES;
         cell.avatarView.hidden = YES;
-        UILabel *more = [cell.contentView viewWithTag:8801];
+        UILabel *more = [cell.contentView viewWithTag:8899];
         if (!more) {
             more = LBL(CGRectMake(0, 8, tableView.bounds.size.width, 30), @"", 12.5, UIFontWeightMedium, M3Variant());
-            more.tag = 8801;
+            more.tag = 8899;
             more.textAlignment = NSTextAlignmentCenter;
             more.userInteractionEnabled = YES;
             [more addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(loadEarlierTapped)]];
@@ -13438,7 +13438,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         more.text = [NSString stringWithFormat:@"查看更早消息（还有 %@ 条）", message[@"hidden_count"] ?: @0];
         return cell;
     }
-    [[cell.contentView viewWithTag:8801] removeFromSuperview];
+    [[cell.contentView viewWithTag:8899] removeFromSuperview];
     BOOL mine = ([message[@"from"] integerValue] == [LGMeId() integerValue]);
     BOOL grouped = [self isGroup];
     CGFloat width = tableView.bounds.size.width;
@@ -19525,6 +19525,7 @@ static NSString *LGChatMediaDir(void) {
         else if (indexPath.row == 3) {
             LGNewYearViewController *page = [[LGNewYearViewController alloc] init];
             page.modalPresentationStyle = UIModalPresentationFullScreen;
+            gForceLandscape = YES;
             [self presentViewController:page animated:YES completion:nil];
         }
         else { if (self.onOpenNotif) { self.onOpenNotif(); } }
@@ -23848,7 +23849,9 @@ void LGAppLockPresentIfNeeded(void) {
 @implementation AppDelegate
 
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
-    return gForceLandscape ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait;
+    /* 允许竖屏兜底，避免 present 只支持横屏的页面时没有共同方向而崩溃 */
+    return gForceLandscape ? (UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait)
+                           : UIInterfaceOrientationMaskPortrait;
 }
 
 - (void)applicationDidEnterBackground:(UIApplication *)application {
@@ -25606,6 +25609,8 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     NSTimer *_tick, *_poll;
     NSInteger _latestId;
     NSTimeInterval _targetTs;
+    NSTimeInterval _serverTs;
+    NSTimeInterval _serverBase;
     NSMutableSet *_shown;
     BOOL _sending;
 }
@@ -25734,6 +25739,12 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
             NSDictionary *target = [json[@"target"] isKindOfClass:[NSDictionary class]] ? json[@"target"] : nil;
             NSTimeInterval ts = [target[@"ts"] doubleValue];
             if (ts > 0) { self_->_targetTs = ts; }
+            NSDictionary *server = [json[@"server"] isKindOfClass:[NSDictionary class]] ? json[@"server"] : nil;
+            NSTimeInterval sts = [server[@"ts"] doubleValue];
+            if (sts > 0) {
+                self_->_serverTs = sts;
+                self_->_serverBase = CACurrentMediaTime();
+            }
             NSInteger watchers = [json[@"watchers"] integerValue];
             self_->_watchLabel.text = [NSString stringWithFormat:@"%ld 人正在观看", (long)watchers];
             NSArray *msgs = [json[@"messages"] isKindOfClass:[NSArray class]] ? json[@"messages"] : @[];
@@ -25748,7 +25759,8 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 }
 
 - (void)tick {
-    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    /* 以服务器时间为准，本地只用单调时钟计时，改系统时间不影响 */
+    NSTimeInterval now = _serverTs > 0 ? (_serverTs + (CACurrentMediaTime() - _serverBase)) : [[NSDate date] timeIntervalSince1970];
     NSInteger left = (NSInteger)MAX(0, _targetTs - now);
     if (_targetTs <= 0) { left = 0; }
     _dayLabel.text = [NSString stringWithFormat:@"%ld", (long)(left / 86400)];
