@@ -5953,47 +5953,13 @@ static NSString *LGContentWithoutTags(NSString *content) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
-    CGFloat mwHead = self.view.bounds.size.width;
-
-    /* 主页封面：头像模糊铺底 + 主色叠加 + 底部渐隐到页面底色 */
-    self.meBackdrop = [[UIView alloc] initWithFrame:CGRectMake(0, 0, mwHead, 300)];
-    self.meBackdrop.clipsToBounds = YES;
-    self.meBackdrop.userInteractionEnabled = NO;
-    [self.view addSubview:self.meBackdrop];
-
-    self.meBackdropImage = [[UIImageView alloc] initWithFrame:CGRectMake(-24, -40, mwHead + 48, 300)];
-    self.meBackdropImage.contentMode = UIViewContentModeScaleAspectFill;
-    self.meBackdropImage.backgroundColor = M3PrimaryContainer();
-    self.meBackdropImage.clipsToBounds = YES;
-    [self.meBackdrop addSubview:self.meBackdropImage];
-
-    UIView *tint = [[UIView alloc] initWithFrame:self.meBackdrop.bounds];
-    tint.backgroundColor = [M3Primary() colorWithAlphaComponent:0.42];
-    [self.meBackdrop addSubview:tint];
-
-    self.meFade = [[UIView alloc] initWithFrame:CGRectMake(0, 150, mwHead, 150)];
-    CAGradientLayer *fade = [CAGradientLayer layer];
-    fade.frame = self.meFade.bounds;
-    fade.colors = @[(id)[M3Surface() colorWithAlphaComponent:0].CGColor,
-                    (id)[M3Surface() colorWithAlphaComponent:0.55].CGColor,
-                    (id)M3Surface().CGColor];
-    fade.locations = @[@0, @0.42, @1];
-    [self.meFade.layer addSublayer:fade];
-    self.meFade.tag = 7100;
-    [self.meBackdrop addSubview:self.meFade];
-
-    UILabel *pageTitle = LBL(CGRectMake(24, 62, 200, 30), @"我的", 26, UIFontWeightBold, [UIColor whiteColor]);
-    pageTitle.layer.shadowColor = [UIColor blackColor].CGColor;
-    pageTitle.layer.shadowOpacity = 0.25;
-    pageTitle.layer.shadowRadius = 6;
-    pageTitle.layer.shadowOffset = CGSizeMake(0, 1);
-    [self.view addSubview:pageTitle];
+    [self.view addSubview:LBL(CGRectMake(24, 62, 200, 30), @"我的", 26, UIFontWeightBold, M3OnSurface())];
 
     /* 签到挪到右上角：一个日历图标，签到后图标中间打对号并显示「已签到」 */
     CGFloat wTop = self.view.bounds.size.width;
     self.checkinButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.checkinButton.frame = CGRectMake(wTop - 112, 60, 96, 34);
-    self.checkinButton.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.24];
+    self.checkinButton.backgroundColor = M3Container();
     self.checkinButton.layer.cornerRadius = 17;
     self.checkinButton.layer.cornerCurve = kCACornerCurveContinuous;
     self.checkinButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
@@ -6005,18 +5971,12 @@ static NSString *LGContentWithoutTags(NSString *content) {
     [self.view addSubview:self.checkinButton];
     [self refreshCheckinState];
 
-    self.avatarView = [[UIImageView alloc] initWithFrame:CGRectMake((self.view.bounds.size.width - 92) / 2, 132, 92, 92)];
+    self.avatarView = [[UIImageView alloc] initWithFrame:CGRectMake((self.view.bounds.size.width - 84) / 2, 112, 84, 84)];
     self.avatarView.backgroundColor = M3PrimaryContainer();
-    self.avatarView.layer.cornerRadius = 46;
+    self.avatarView.layer.cornerRadius = 36;
     self.avatarView.layer.cornerCurve = kCACornerCurveContinuous;
     self.avatarView.clipsToBounds = YES;
     self.avatarView.contentMode = UIViewContentModeScaleAspectFill;
-    self.avatarView.layer.borderWidth = 3;
-    self.avatarView.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.92].CGColor;
-    self.avatarView.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.avatarView.layer.shadowOpacity = 0.22;
-    self.avatarView.layer.shadowRadius = 12;
-    self.avatarView.layer.shadowOffset = CGSizeMake(0, 6);
     [self.view addSubview:self.avatarView];
 
     NSDictionary *user = [LGSession user];
@@ -6030,28 +5990,23 @@ static NSString *LGContentWithoutTags(NSString *content) {
     [self.avatarView addSubview:initial];
 
     CGFloat mw = self.view.bounds.size.width;
-    self.nameLabel = LBL(CGRectMake(24, 232, mw - 48, 28), name, 21, UIFontWeightBold, [UIColor whiteColor]);
+    self.nameLabel = LBL(CGRectMake(24, 208, mw - 48, 28), name, 20, UIFontWeightSemibold, M3OnSurface());
     self.nameLabel.textAlignment = NSTextAlignmentCenter;
-    self.nameLabel.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.nameLabel.layer.shadowOpacity = 0.28;
-    self.nameLabel.layer.shadowRadius = 6;
-    self.nameLabel.layer.shadowOffset = CGSizeMake(0, 1);
     [self.view addSubview:self.nameLabel];
 
     /* 简介：居中一行，没有就写「这个人很安静」 */
-    self.signLabel = LBL(CGRectMake(24, 262, mw - 48, 20), @"", 12, UIFontWeightRegular,
-                         [[UIColor whiteColor] colorWithAlphaComponent:0.88]);
+    self.signLabel = LBL(CGRectMake(24, 238, mw - 48, 20), @"", 12, UIFontWeightRegular, M3Variant());
     self.signLabel.textAlignment = NSTextAlignmentCenter;
     self.signLabel.numberOfLines = 2;
     [self.view addSubview:self.signLabel];
 
-    self.idLabel = LBL(CGRectMake(24, 286, mw - 48, 18),
+    self.idLabel = LBL(CGRectMake(24, 262, mw - 48, 18),
                        [NSString stringWithFormat:@"UID %@", STR(user[@"id"])], 11.5, UIFontWeightRegular,
-                       [[UIColor whiteColor] colorWithAlphaComponent:0.74]);
+                       [M3Variant() colorWithAlphaComponent:0.85]);
     self.idLabel.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:self.idLabel];
 
-    self.coinBar = [[LGCoinBar alloc] initWithFrame:CGRectMake((mw - 196) / 2, 322, 196, 30)];
+    self.coinBar = [[LGCoinBar alloc] initWithFrame:CGRectMake((mw - 196) / 2, 286, 196, 30)];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(coinsChanged:)
                                                  name:LGCoinsChangedNote object:nil];
     [self.view addSubview:self.coinBar];
@@ -6195,7 +6150,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
 
 - (void)buildFeatureList {
     CGFloat w = self.view.bounds.size.width;
-    CGFloat top = 366;
+    CGFloat top = 322;
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, top, w, self.view.bounds.size.height - top)];
     scroll.showsVerticalScrollIndicator = NO;
     scroll.contentInset = UIEdgeInsetsMake(0, 0, 120, 0);
@@ -6251,6 +6206,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
         @{@"title": @"黑名单", @"desc": @"屏蔽与解除", @"symbol": @"hand.raised", @"cls": @"BlockListViewController"},
         @{@"title": @"更换字体", @"desc": @"上传字体文件并全局切换", @"symbol": @"textformat.size", @"cls": @"FontSettingsViewController"},
+        @{@"title": @"好友背景", @"desc": @"给好友列表挑一张底图", @"symbol": @"photo.on.rectangle", @"cls": @"LGFriendBgViewController"},
         @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群", @"symbol": @"info.circle", @"cls": @"AboutViewController"},
         @{@"title": @"自动更新", @"desc": @"从 GitHub 检查并下载新版本", @"symbol": @"arrow.triangle.2.circlepath", @"cls": @"LGUpdateViewController"},
         @{@"title": @"相册与存储空间", @"desc": @"查看占用、清理缓存与聊天记录", @"symbol": @"internaldrive", @"cls": @"StorageViewController"},
@@ -12092,13 +12048,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 
     UIView *composer = [[UIView alloc] initWithFrame:CGRectZero];
     composer.tag = 900;
-    composer.backgroundColor = M3Container();
-    composer.layer.cornerRadius = 24;
-    composer.layer.cornerCurve = kCACornerCurveContinuous;
-    composer.layer.shadowColor = [UIColor blackColor].CGColor;
-    composer.layer.shadowOpacity = 0.10;
-    composer.layer.shadowRadius = 14;
-    composer.layer.shadowOffset = CGSizeMake(0, 4);
+    composer.backgroundColor = [UIColor clearColor];
     [self.view addSubview:composer];
 
     self.quoteBar = [[UIView alloc] initWithFrame:CGRectZero];
@@ -12153,37 +12103,41 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 
     self.attachButton = BTN(CGRectMake(0, 3, 42, 42), @"", self, @selector(attachTapped));
     [self.attachButton setImage:LGIconImage(@"plus", 18) forState:UIControlStateNormal];
-    self.attachButton.hidden = YES;
+    self.attachButton.tintColor = M3Primary();
+    self.attachButton.backgroundColor = M3High();
+    self.attachButton.layer.cornerRadius = 21;
+    self.attachButton.layer.cornerCurve = kCACornerCurveContinuous;
     [composer addSubview:self.attachButton];
 
-    self.stickerButton = BTN(CGRectMake(4, 6, 36, 36), @"", self, @selector(stickerTapped));
+    self.stickerButton = BTN(CGRectMake(6, 6, 36, 36), @"", self, @selector(stickerTapped));
+    self.stickerButton.hidden = YES;
     [self.stickerButton setImage:LGIconImage(@"face.smiling.fill", 20) forState:UIControlStateNormal];
     self.stickerButton.tintColor = M3Primary();
     [composer addSubview:self.stickerButton];
 
-    self.imageButton = BTN(CGRectMake(40, 6, 36, 36), @"", self, @selector(imageTapped));
+    self.imageButton = BTN(CGRectMake(46, 6, 36, 36), @"", self, @selector(imageTapped));
     [self.imageButton setImage:LGIconImage(@"photo.fill", 20) forState:UIControlStateNormal];
     self.imageButton.tintColor = M3Primary();
+    self.imageButton.hidden = YES;
     [composer addSubview:self.imageButton];
 
-    UIButton *cardButton = BTN(CGRectMake(76, 6, 36, 36), @"", self, @selector(cardTapped));
+    UIButton *cardButton = BTN(CGRectMake(86, 6, 36, 36), @"", self, @selector(cardTapped));
     [cardButton setImage:LGIconImage(@"person.crop.circle.fill", 20) forState:UIControlStateNormal];
     cardButton.tintColor = M3Primary();
     cardButton.tag = 9100;
+    cardButton.hidden = YES;
     [composer addSubview:cardButton];
 
-    self.voiceToggleButton = BTN(CGRectMake(112, 6, 36, 36), @"", self, @selector(voiceModeTapped));
+    self.voiceToggleButton = BTN(CGRectMake(126, 6, 36, 36), @"", self, @selector(voiceModeTapped));
     [self.voiceToggleButton setImage:LGIconImage(@"mic.fill", 20) forState:UIControlStateNormal];
     self.voiceToggleButton.tintColor = M3Primary();
+    self.voiceToggleButton.hidden = YES;
     [composer addSubview:self.voiceToggleButton];
 
-    self.input = FIELD(CGRectMake(150, 5, w - 24 - 150 - 70, 38), @"发消息…", NO);
+    self.input = FIELD(CGRectMake(58, 3, w - 24 - 58 - 58, 42), @"发消息…", NO);
     self.input.delegate = self;
     self.input.returnKeyType = UIReturnKeySend;
     self.input.backgroundColor = [UIColor clearColor];
-    self.input.layer.borderWidth = 0;
-    self.input.layer.cornerRadius = 19;
-    self.input.font = [UIFont systemFontOfSize:15];
     [self.input addTarget:self action:@selector(inputChanged:) forControlEvents:UIControlEventEditingChanged];
     NSString *draft = STR(conv[@"draft"]);
     if (draft.length) { self.input.text = draft; }
@@ -12198,12 +12152,11 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     self.keyboardButton.hidden = YES;
     [composer addSubview:self.keyboardButton];
 
-    self.sendButton = BTN(CGRectMake(w - 24 - 62, 6, 58, 36), @"发送", self, @selector(sendTapped));
-    self.sendButton.backgroundColor = M3Primary();
-    self.sendButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    [self.sendButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    self.sendButton = BTN(CGRectMake(w - 24 - 50, 3, 42, 42), @"", self, @selector(sendTapped));
+    [self.sendButton setImage:LGIconImage(@"arrow.up", 17) forState:UIControlStateNormal];
     self.sendButton.tintColor = [UIColor whiteColor];
-    self.sendButton.layer.cornerRadius = 18;
+    self.sendButton.backgroundColor = M3Primary();
+    self.sendButton.layer.cornerRadius = 21;
     self.sendButton.layer.cornerCurve = kCACornerCurveContinuous;
     [composer addSubview:self.sendButton];
 
@@ -12444,17 +12397,16 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     composer.frame = CGRectMake(12, h - 60 - bottom - overlap - trayH - trayGap, w - 24, 48);
     self.stickerTray.frame = CGRectMake(8, CGRectGetMaxY(composer.frame) + 8, w - 16,
                                         trayH + MAX(0, bottom - 8));
+    self.attachButton.frame = CGRectMake(0, 3, 42, 42);
     BOOL kb = self.keyboardOverlap > 1 || [self.input isFirstResponder];
-    self.keyboardButton.hidden = YES;
-    self.attachButton.hidden = YES;
-    [self.input layoutIfNeeded];
-    CGFloat cwIn = w - 24;
-    self.stickerButton.frame = CGRectMake(4, 6, 36, 36);
-    self.imageButton.frame = CGRectMake(40, 6, 36, 36);
-    [(UIButton *)[self.view viewWithTag:9100] setFrame:CGRectMake(76, 6, 36, 36)];
-    self.voiceToggleButton.frame = CGRectMake(112, 6, 36, 36);
-    self.sendButton.frame = CGRectMake(cwIn - 62, 6, 58, 36);
-    self.input.frame = CGRectMake(150, 5, cwIn - 150 - 68, 38);
+    self.keyboardButton.hidden = !kb;
+    self.sendButton.frame = CGRectMake(w - 24 - 50, 3, 42, 42);
+    if (kb) {
+        self.keyboardButton.frame = CGRectMake(w - 24 - 100, 3, 42, 42);
+        self.input.frame = CGRectMake(58, 3, w - 24 - 58 - 100 - 8, 42);
+    } else {
+        self.input.frame = CGRectMake(58, 3, w - 24 - 58 - 58, 42);
+    }
     if (self.attachMenu && !self.attachMenu.hidden) {
         CGFloat menuH = self.attachMenu.bounds.size.height;
         self.attachMenu.frame = CGRectMake(12, composer.frame.origin.y - menuH - 8, 178, menuH);
@@ -14050,7 +14002,7 @@ static void LGWarmupSocial(void) {
     self.voiceMode = NO;
     self.voiceBar.hidden = YES;
     self.voiceBar.alpha = 1;
-    self.attachButton.hidden = YES;
+    self.attachButton.hidden = NO;
     self.stickerButton.hidden = NO;
     self.imageButton.hidden = NO;
     self.voiceToggleButton.hidden = NO;
@@ -14059,7 +14011,8 @@ static void LGWarmupSocial(void) {
     self.sendButton.hidden = NO;
     self.voiceToggleButton.backgroundColor = [UIColor clearColor];
     self.voiceToggleButton.tintColor = M3Primary();
-    self.keyboardButton.hidden = YES;
+    BOOL kb = self.keyboardOverlap > 1 || self.input.isFirstResponder;
+    self.keyboardButton.hidden = !kb;
     [self.view setNeedsLayout];
     [self.view layoutIfNeeded];
     [self layoutChrome];
@@ -15531,15 +15484,26 @@ static void LGToast(NSString *text) {
     if (!name.length) { name = @"用户"; }
     BOOL picked = [self.selected containsObject:uid];
 
-    UIView *avatar = [[UIView alloc] initWithFrame:CGRectMake(16, 11, 40, 40)];
+    UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake(16, 11, 40, 40)];
     avatar.backgroundColor = M3PrimaryContainer();
     avatar.layer.cornerRadius = 20;
     avatar.layer.cornerCurve = kCACornerCurveContinuous;
     avatar.clipsToBounds = YES;
+    avatar.contentMode = UIViewContentModeScaleAspectFill;
     UILabel *initial = LBL(avatar.bounds, [name substringToIndex:1], 16, UIFontWeightBold, M3Primary());
     initial.textAlignment = NSTextAlignmentCenter;
+    initial.tag = 7600;
     [avatar addSubview:initial];
     [cell.contentView addSubview:avatar];
+    NSString *avatarURL = AbsoluteURL(STR(user[@"avatar"]));
+    if (avatarURL.length) {
+        __weak UIImageView *weakAvatar = avatar;
+        [LGMedia imageFor:avatarURL completion:^(UIImage *img) {
+            if (!img || !weakAvatar) { return; }
+            weakAvatar.image = img;
+            [[weakAvatar viewWithTag:7600] removeFromSuperview];
+        }];
+    }
 
     UILabel *nameLabel = LBL(CGRectMake(68, 10, self.view.bounds.size.width - 68 - 56, 22), name, 15, UIFontWeightMedium, M3OnSurface());
     [cell.contentView addSubview:nameLabel];
@@ -15609,12 +15573,214 @@ static void LGToast(NSString *text) {
 
 #pragma mark - 好友页
 
+#pragma mark - 好友背景
+
+static NSString *LGFriendBgValue(void) {
+    NSString *v = [[NSUserDefaults standardUserDefaults] stringForKey:@"lg.friends.bg"];
+    return v.length ? v : @"default";
+}
+
+static void LGFriendBgSave(NSString *v) {
+    [[NSUserDefaults standardUserDefaults] setObject:(v.length ? v : @"default") forKey:@"lg.friends.bg"];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"LGFriendBgChanged" object:nil];
+}
+
+static NSArray *LGFriendBgColors(NSString *v) {
+    if ([v isEqualToString:@"p1"]) { return @[(id)[UIColor colorWithRed:0.86 green:0.73 blue:1.00 alpha:1].CGColor, (id)[UIColor colorWithRed:1.00 green:0.80 blue:0.88 alpha:1].CGColor]; }
+    if ([v isEqualToString:@"p2"]) { return @[(id)[UIColor colorWithRed:0.62 green:0.80 blue:1.00 alpha:1].CGColor, (id)[UIColor colorWithRed:0.80 green:0.74 blue:1.00 alpha:1].CGColor]; }
+    if ([v isEqualToString:@"p3"]) { return @[(id)[UIColor colorWithRed:0.71 green:0.94 blue:0.86 alpha:1].CGColor, (id)[UIColor colorWithRed:0.88 green:0.96 blue:0.80 alpha:1].CGColor]; }
+    if ([v isEqualToString:@"p4"]) { return @[(id)[UIColor colorWithRed:1.00 green:0.86 blue:0.70 alpha:1].CGColor, (id)[UIColor colorWithRed:1.00 green:0.74 blue:0.74 alpha:1].CGColor]; }
+    if ([v isEqualToString:@"p5"]) { return @[(id)[UIColor colorWithRed:0.22 green:0.20 blue:0.32 alpha:1].CGColor, (id)[UIColor colorWithRed:0.45 green:0.33 blue:0.58 alpha:1].CGColor]; }
+    return nil;
+}
+
+static NSString *LGFriendBgName(NSString *v) {
+    if ([v isEqualToString:@"p1"]) { return @"霞光"; }
+    if ([v isEqualToString:@"p2"]) { return @"晴空"; }
+    if ([v isEqualToString:@"p3"]) { return @"薄荷"; }
+    if ([v isEqualToString:@"p4"]) { return @"落日"; }
+    if ([v isEqualToString:@"p5"]) { return @"夜色"; }
+    if (![v isEqualToString:@"default"] && v.length) { return @"自定义图片"; }
+    return @"默认";
+}
+
+/* 好友列表底图：渐变直接铺；自定义图片压一层浅色蒙版保证字看得清 */
+static UIView *LGFriendBgView(NSString *value) {
+    UIView *holder = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+    holder.clipsToBounds = YES;
+    NSArray *colors = LGFriendBgColors(value);
+    if (colors.count) {
+        holder.backgroundColor = M3Surface();
+        CAGradientLayer *g = [CAGradientLayer layer];
+        g.frame = holder.bounds;
+        g.startPoint = CGPointMake(0, 0);
+        g.endPoint = CGPointMake(1, 1);
+        g.colors = colors;
+        [holder.layer addSublayer:g];
+        return holder;
+    }
+    if ([value isEqualToString:@"default"]) {
+        holder.backgroundColor = M3Surface();
+        return holder;
+    }
+    UIImageView *photo = [[UIImageView alloc] initWithFrame:holder.bounds];
+    photo.contentMode = UIViewContentModeScaleAspectFill;
+    photo.clipsToBounds = YES;
+    photo.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    photo.backgroundColor = M3Container();
+    [holder addSubview:photo];
+    UIView *scrim = [[UIView alloc] initWithFrame:holder.bounds];
+    scrim.tag = 7302;
+    scrim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    scrim.backgroundColor = [M3Surface() colorWithAlphaComponent:0.34];
+    [holder addSubview:scrim];
+    __weak UIView *weakHolder = holder;
+    [LGMedia imageFor:AbsoluteURL(value) completion:^(UIImage *img) {
+        if (img && weakHolder) { photo.image = img; }
+    }];
+    return holder;
+}
+
+@interface LGFriendBgViewController : UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+@property (nonatomic, copy) NSString *current;
+@end
+
+@implementation LGFriendBgViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    CGFloat w = self.view.bounds.size.width;
+    self.current = LGFriendBgValue();
+
+    UIButton *back = BTN(CGRectMake(10, 52, 40, 40), @"", self, @selector(backTapped));
+    [back setImage:LGIconImage(@"chevron.left", 22) forState:UIControlStateNormal];
+    back.tintColor = M3Primary();
+    [self.view addSubview:back];
+    [self.view addSubview:LBL(CGRectMake(56, 54, w - 80, 32), @"好友背景", 22, UIFontWeightBold, M3OnSurface())];
+    [self.view addSubview:LBL(CGRectMake(16, 96, w - 32, 18), @"给好友列表挑一张底图，好友页立刻生效",
+                              11.5, UIFontWeightRegular, M3Variant())];
+
+    NSArray *keys = @[@"default", @"p1", @"p2", @"p3", @"p4", @"p5"];
+    CGFloat gap = 12;
+    CGFloat tileW = (w - 32 - gap) / 2;
+    CGFloat tileH = 92;
+    for (NSInteger i = 0; i < (NSInteger)keys.count; i++) {
+        CGFloat x = 16 + (i % 2) * (tileW + gap);
+        CGFloat y = 124 + (i / 2) * (tileH + gap);
+        UIControl *tile = [[UIControl alloc] initWithFrame:CGRectMake(x, y, tileW, tileH)];
+        tile.tag = 7400 + i;
+        tile.layer.cornerRadius = 16;
+        tile.layer.cornerCurve = kCACornerCurveContinuous;
+        tile.clipsToBounds = YES;
+        NSArray *colors = LGFriendBgColors(keys[i]);
+        if (colors.count) {
+            CAGradientLayer *g = [CAGradientLayer layer];
+            g.frame = tile.bounds;
+            g.startPoint = CGPointMake(0, 0);
+            g.endPoint = CGPointMake(1, 1);
+            g.colors = colors;
+            [tile.layer addSublayer:g];
+        } else {
+            tile.backgroundColor = M3Container();
+        }
+        UIColor *labelColor = colors.count ? [UIColor whiteColor] : M3OnSurface();
+        UILabel *name = LBL(CGRectMake(12, tileH - 26, tileW - 24, 16), LGFriendBgName(keys[i]),
+                            12, UIFontWeightSemibold, labelColor);
+        if (colors.count) {
+            name.layer.shadowColor = [UIColor blackColor].CGColor;
+            name.layer.shadowOpacity = 0.35;
+            name.layer.shadowRadius = 4;
+        }
+        [tile addSubview:name];
+        [tile addTarget:self action:@selector(tileTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self.view addSubview:tile];
+    }
+
+    UIButton *pick = FILLED(CGRectMake(16, 124 + 3 * (tileH + gap) + 16, w - 32, 48), @"从相册选一张图", self, @selector(pickTapped));
+    pick.tag = 7500;
+    [self.view addSubview:pick];
+    [self refreshMarks];
+}
+
+- (void)refreshMarks {
+    NSArray *keys = @[@"default", @"p1", @"p2", @"p3", @"p4", @"p5"];
+    for (NSInteger i = 0; i < (NSInteger)keys.count; i++) {
+        UIView *tile = [self.view viewWithTag:7400 + i];
+        BOOL on = [self.current isEqualToString:keys[i]];
+        tile.layer.borderWidth = on ? 2.5 : 0;
+        tile.layer.borderColor = M3Primary().CGColor;
+        UILabel *tick = (UILabel *)[tile viewWithTag:7490];
+        if (on && !tick) {
+            tick = LBL(CGRectMake(0, 10, tile.bounds.size.width - 12, 18), @"✓", 13, UIFontWeightBold, [UIColor whiteColor]);
+            tick.textAlignment = NSTextAlignmentRight;
+            tick.tag = 7490;
+            [tile addSubview:tick];
+        } else if (!on && tick) {
+            [tick removeFromSuperview];
+        }
+    }
+}
+
+- (void)tileTapped:(UIControl *)sender {
+    NSArray *keys = @[@"default", @"p1", @"p2", @"p3", @"p4", @"p5"];
+    NSInteger index = sender.tag - 7400;
+    if (index < 0 || index >= (NSInteger)keys.count) { return; }
+    self.current = keys[index];
+    LGFriendBgSave(self.current);
+    [self refreshMarks];
+    LGToast([NSString stringWithFormat:@"好友背景：%@", LGFriendBgName(self.current)]);
+}
+
+- (void)pickTapped {
+    UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+    picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+    picker.delegate = self;
+    picker.allowsEditing = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<NSString *,id> *)info {
+    UIImage *img = info[UIImagePickerControllerEditedImage] ?: info[UIImagePickerControllerOriginalImage];
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    if (!img) { return; }
+    LGToast(@"正在上传…");
+    __weak typeof(self) weakSelf = self;
+    LGUploadImage(img, ^(NSString *url) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (!url.length) { LGToast(@"上传失败，换一张试试"); return; }
+        self_.current = url;
+        LGFriendBgSave(url);
+        [self_ refreshMarks];
+        LGToast(@"已换成这张图");
+    });
+}
+
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)backTapped {
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
+@end
+
 @implementation FriendsViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
+    UIView *bg = LGFriendBgView(LGFriendBgValue());
+    bg.tag = 7300;
+    bg.frame = self.view.bounds;
+    bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:bg atIndex:0];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applyFriendBg)
+                                                 name:@"LGFriendBgChanged" object:nil];
+
     [self.view addSubview:LBL(CGRectMake(16, 54, 120, 34), @"好友", 24, UIFontWeightBold, M3OnSurface())];
     UIButton *back = BTN(CGRectMake(w - 60, 50, 46, 34), @"返回", self, @selector(backTapped));
     [self.view addSubview:back];
@@ -15629,6 +15795,16 @@ static void LGToast(NSString *text) {
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scheduleReload)
                                                  name:@"LGChatDidChange" object:nil];
     [self reload];
+}
+
+- (void)applyFriendBg {
+    UIView *old = [self.view viewWithTag:7300];
+    [old removeFromSuperview];
+    UIView *bg = LGFriendBgView(LGFriendBgValue());
+    bg.tag = 7300;
+    bg.frame = self.view.bounds;
+    bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:bg atIndex:0];
 }
 
 - (void)scheduleReload {
