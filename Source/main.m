@@ -13431,15 +13431,30 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.quoteView.hidden = NO;
         cell.quoteView.backgroundColor = mine ? [[UIColor whiteColor] colorWithAlphaComponent:0.20]
                                               : [[UIColor blackColor] colorWithAlphaComponent:0.06];
-        cell.quoteView.frame = CGRectMake(x + 7, bubbleY + 7, bubbleWidth - 14, 26);
+        cell.quoteView.frame = CGRectMake(x + 7, bubbleY + 7, bubbleWidth - 14, 28);
         UIView *accent = [cell.quoteView viewWithTag:8800];
-        accent.frame = CGRectMake(0, 0, 3, 26);
-        UILabel *ql = (UILabel *)[cell.quoteView viewWithTag:8801];
+        accent.frame = CGRectMake(0, 0, 3, 28);
+        UILabel *ql = cell.quoteLabel ?: (UILabel *)[cell.quoteView viewWithTag:8801];
         NSString *qname = preQuoteName;
         NSString *qtext = preQuoteText;
-        if (!qtext.length) { qtext = @"[消息]"; }
+        if (!qtext.length) {
+            /* 再兜一层：正文、内容字段、被引用消息本体都试一遍 */
+            qtext = STR(quote[@"content"]);
+            if (!qtext.length) {
+                NSString *qid2 = STR(quote[@"id"]);
+                for (NSDictionary *src2 in self.messages) {
+                    if (qid2.length && [STR(src2[@"id"]) isEqualToString:qid2]) { qtext = LGPreviewText(src2); break; }
+                }
+            }
+        }
+        if (!qname.length) { qname = STR(quote[@"from_name"]); }
+        if (!qtext.length) { qtext = @"引用的消息"; }
+        ql.hidden = NO;
+        ql.alpha = 1;
+        ql.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+        ql.textColor = mine ? [UIColor colorWithWhite:1 alpha:0.85] : M3Variant();
         ql.text = qname.length ? [NSString stringWithFormat:@"%@：%@", qname, qtext] : qtext;
-        ql.frame = CGRectMake(9, 1, bubbleWidth - 30, 24);
+        ql.frame = CGRectMake(10, 3, MAX(20, bubbleWidth - 32), 22);
         [cell.contentView bringSubviewToFront:cell.quoteView];
         cell.quoteMessageId = STR(quote[@"id"]);
         __weak typeof(self) weakSelfQ = self;
