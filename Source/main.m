@@ -6710,8 +6710,42 @@ static NSMutableArray *LGForumFavList(void) {
     return arr ? [arr mutableCopy] : [NSMutableArray array];
 }
 
+/* NSUserDefaults 只能存 plist 类型：网络返回里的 NSNull / 异常对象必须先洗掉，否则写入直接抛异常闪退 */
+static id LGPlistSafe(id obj) {
+    if (!obj || [obj isKindOfClass:[NSNull class]]) { return nil; }
+    if ([obj isKindOfClass:[NSDictionary class]]) {
+        NSMutableDictionary *out = [NSMutableDictionary dictionary];
+        for (id key in (NSDictionary *)obj) {
+            if (![key isKindOfClass:[NSString class]]) { continue; }
+            id value = LGPlistSafe(((NSDictionary *)obj)[key]);
+            if (value) { out[key] = value; }
+        }
+        return out;
+    }
+    if ([obj isKindOfClass:[NSArray class]]) {
+        NSMutableArray *out = [NSMutableArray array];
+        for (id item in (NSArray *)obj) {
+            id value = LGPlistSafe(item);
+            if (value) { [out addObject:value]; }
+        }
+        return out;
+    }
+    if ([obj isKindOfClass:[NSString class]] || [obj isKindOfClass:[NSNumber class]] ||
+        [obj isKindOfClass:[NSData class]] || [obj isKindOfClass:[NSDate class]]) {
+        return obj;
+    }
+    return [obj description];
+}
+
 static void LGForumFavSave(NSArray *list) {
-    [[NSUserDefaults standardUserDefaults] setObject:(list ?: @[]) forKey:@"lg.forum.fav"];
+    id safe = LGPlistSafe(list ?: @[]);
+    if (!safe) { return; }
+    @try {
+        [[NSUserDefaults standardUserDefaults] setObject:safe forKey:@"lg.forum.fav"];
+    } @catch (NSException *e) {
+        /* 兜底：写不进去也不能让 App 死 */
+        NSLog(@"forum fav save failed: %@", e.reason);
+    }
 }
 
 static BOOL LGForumFavHas(NSInteger pid) {
@@ -12511,15 +12545,17 @@ static void LGWarmupSocial(void) {
     if (self.multiMode) { return; }
     self.multiMode = YES;
     self.multiPicked = [NSMutableSet set];
-    self.table.allowsMultipleSelectionDuringEditing = YES;
-    [self.table setEditing:YES animated:YES];
+    self.table.allowsMultipleSelection = YES;
+    /* 多选时先把输入栏收起来，底部删除条不会压在上面 */
+    [self.view viewWithTag:900].hidden = YES;
+    [self.table reloadData];
     CGFloat w = self.view.bounds.size.width;
-    UIButton *bar = FILLED(CGRectMake(16, self.view.bounds.size.height - 92 - self.view.safeAreaInsets.bottom, w - 32, 46),
+    UIButton *bar = FILLED(CGRectMake(16, self.view.bounds.size.height - 58 - self.view.safeAreaInsets.bottom, w - 32, 46),
                            @"删除所选 (0)", self, @selector(deletePickedMessages));
     bar.tag = 7801;
     [self.view addSubview:bar];
     self.multiDeleteButton = bar;
-    LGToast(@"勾选要删除的消息，再点底部按钮");
+    LGToast(@"点行左边的圆圈勾选，再点底部删除");
 }
 
 - (void)deletePickedMessages {
@@ -12537,9 +12573,11 @@ static void LGWarmupSocial(void) {
 - (void)exitMultiSelect {
     self.multiMode = NO;
     self.multiPicked = nil;
-    [self.table setEditing:NO animated:YES];
+    self.table.allowsMultipleSelection = NO;
+    [self.view viewWithTag:900].hidden = NO;
     [self.multiDeleteButton removeFromSuperview];
     self.multiDeleteButton = nil;
+    [self.table reloadData];
 }
 
 - (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -12547,6 +12585,7 @@ static void LGWarmupSocial(void) {
     NSDictionary *m = self.messages[indexPath.row];
     [self.multiPicked removeObject:STR(m[@"id"])];
     [self.multiDeleteButton setTitle:[NSString stringWithFormat:@"删除所选 (%lu)", (unsigned long)self.multiPicked.count] forState:UIControlStateNormal];
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 }
 
 - (void)forwardMessage:(NSDictionary *)message {
@@ -14649,6 +14688,27 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     } else {
         cell.onReact = nil;
     }
+
+    /* 多选：行内画一个勾选圈，选中填色打勾 */
+    [[cell.contentView viewWithTag:7901] removeFromSuperview];
+    if (self.multiMode) {
+        cell.avatarView.hidden = YES;
+        NSString *pickId = STR(message[@"id"]);
+        BOOL picked = pickId.length && [self.multiPicked containsObject:pickId];
+        CGFloat circleY = bubbleY + MAX(0, (bubbleH - 26) / 2);
+        CGFloat circleX = MAX(2, x - 30);
+        UIView *circle = [[UIView alloc] initWithFrame:CGRectMake(circleX, circleY, 26, 26)];
+        circle.tag = 7901;
+        circle.backgroundColor = picked ? M3Primary() : [UIColor clearColor];
+        circle.layer.cornerRadius = 13;
+        circle.layer.borderWidth = picked ? 0 : 1.6;
+        circle.layer.borderColor = [M3Variant() colorWithAlphaComponent:0.55].CGColor;
+        UILabel *tick = LBL(circle.bounds, @"✓", 15, UIFontWeightBold, [UIColor whiteColor]);
+        tick.textAlignment = NSTextAlignmentCenter;
+        tick.hidden = !picked;
+        [circle addSubview:tick];
+        [cell.contentView addSubview:circle];
+    }
     return cell;
 }
 
@@ -14658,6 +14718,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         NSString *mid = STR(picked[@"id"]);
         if (mid.length) { [self.multiPicked addObject:mid]; }
         [self.multiDeleteButton setTitle:[NSString stringWithFormat:@"删除所选 (%lu)", (unsigned long)self.multiPicked.count] forState:UIControlStateNormal];
+        [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
         return;
     }
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
