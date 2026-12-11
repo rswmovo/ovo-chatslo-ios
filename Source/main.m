@@ -1455,6 +1455,7 @@ static void LGPreloadStickers(void) {
 @interface FriendsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) NSArray *friends;
+@property (nonatomic, assign) BOOL reloadScheduled;
 @end
 
 @interface UserProfileViewController : UIViewController
@@ -2277,9 +2278,14 @@ static UIImage *LGIconImage(NSString *symbol, CGFloat size) {
 @implementation LGMedia
 
 + (NSString *)dir {
-    NSString *base = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-    NSString *dir = [base stringByAppendingPathComponent:@"LGMedia"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    /* 以前每取一张图都要查一次目录、建一次目录，几十个头像就是几十次同步磁盘调用 */
+    static NSString *dir = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *base = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+        dir = [base stringByAppendingPathComponent:@"LGMedia"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    });
     return dir;
 }
 
@@ -2307,7 +2313,11 @@ static UIImage *LGIconImage(NSString *symbol, CGFloat size) {
     if (!url.length) { return; }
     static NSCache *cache = nil;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; cache.countLimit = 200; });
+    dispatch_once(&once, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 240;
+        cache.totalCostLimit = 48 * 1024 * 1024;
+    });
     UIImage *cached = [cache objectForKey:url];
     if (cached) { completion(cached); return; }
     NSString *path = [[self dir] stringByAppendingPathComponent:[self keyFor:url]];
@@ -2342,7 +2352,7 @@ static UIImage *LGIconImage(NSString *symbol, CGFloat size) {
             if (image) {
                 [data writeToFile:path atomically:YES];
                 [cache setObject:image forKey:url];
-                completion(image);
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(image); });
                 return;
             }
             NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
@@ -2355,7 +2365,7 @@ static UIImage *LGIconImage(NSString *symbol, CGFloat size) {
                     if (!img2) { return; }
                     [d2 writeToFile:path atomically:YES];
                     [cache setObject:img2 forKey:url];
-                    completion(img2);
+                    dispatch_async(dispatch_get_main_queue(), ^{ completion(img2); });
                 }] resume];
             }
         }];
@@ -8239,6 +8249,11 @@ static void LGNotifyIncoming(NSString *convKey, NSString *title, NSString *body)
 @property (nonatomic, strong) NSArray *requests;
 @property (nonatomic, copy) NSString *activeKey;
 @property (nonatomic, assign) BOOL polling;
+/* 元信息刷新加锁 + 节流，否则 refreshMeta 自己发的变更通知会再触发 refreshMeta，一直转圈 */
+@property (nonatomic, assign) BOOL metaRefreshing;
+@property (nonatomic, assign) NSTimeInterval metaLastAt;
+@property (nonatomic, strong) NSMutableDictionary *metaStamps;
+@property (nonatomic, assign) BOOL savePending;
 + (instancetype)shared;
 - (void)load;
 - (void)save;
@@ -8313,7 +8328,20 @@ static void LGNotifyIncoming(NSString *convKey, NSString *title, NSString *body)
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
+/* 写盘一律丢到后台串行队列：群消息一多，主线程序列化几十万字符会直接卡住 */
+static dispatch_queue_t LGSaveQueue(void) {
+    static dispatch_queue_t queue = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("ovo.chat.save", DISPATCH_QUEUE_SERIAL);
+        dispatch_set_target_queue(queue, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    });
+    return queue;
+}
+
 - (void)save {
+    if (self.savePending) { return; }
+    self.savePending = YES;
     NSMutableDictionary *snapshot = [NSMutableDictionary dictionary];
     for (NSString *key in self.conversations) {
         NSDictionary *conv = self.conversations[key];
@@ -8328,8 +8356,15 @@ static void LGNotifyIncoming(NSString *convKey, NSString *title, NSString *body)
             @"messages": conv[@"messages"] ?: @[]
         };
     }
-    NSData *data = [NSJSONSerialization dataWithJSONObject:snapshot options:0 error:nil];
-    [[NSUserDefaults standardUserDefaults] setObject:data forKey:@"lg.chat.convs"];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(LGSaveQueue(), ^{
+        NSData *data = [NSJSONSerialization dataWithJSONObject:snapshot options:0 error:nil];
+        if (data.length) { [[NSUserDefaults standardUserDefaults] setObject:data forKey:@"lg.chat.convs"]; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (self_) { self_.savePending = NO; }
+        });
+    });
 }
 
 - (void)clearMessagesForKey:(NSString *)key {
@@ -8530,46 +8565,90 @@ static void LGNotifyIncoming(NSString *convKey, NSString *title, NSString *body)
 }
 
 - (void)refreshMeta {
+    /* 同一时间只跑一轮；两轮之间至少隔 3 秒，避免自己触发自己 */
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (self.metaRefreshing) { return; }
+    if (now - self.metaLastAt < 3.0) { return; }
+    self.metaRefreshing = YES;
+    self.metaLastAt = now;
+    __block NSInteger pending = 4;
     __weak typeof(self) weakSelf = self;
+    void (^done)(void) = ^{
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        pending -= 1;
+        if (pending <= 0) { self_.metaRefreshing = NO; }
+    };
+    void (^notifyIfChanged)(NSString *, NSString *) = ^(NSString *channel, NSString *stamp) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (!self_.metaStamps) { self_.metaStamps = [NSMutableDictionary dictionary]; }
+        NSString *old = self_.metaStamps[channel];
+        if (!old) { self_.metaStamps[channel] = stamp ?: @""; return; }
+        if (![old isEqualToString:stamp ?: @""]) {
+            self_.metaStamps[channel] = stamp ?: @"";
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+        }
+    };
     [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
-        if (!self_ || error) { return; }
-        NSArray *friends = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
-        for (NSDictionary *user in friends) {
-            NSString *uid = STR(user[@"id"]);
-            if (uid.length) { self_.people[uid] = user; }
+        if (!self_) { return; }
+        if (!error) {
+            NSArray *friends = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
+            NSMutableString *stamp = [NSMutableString string];
+            for (NSDictionary *user in friends) {
+                NSString *uid = STR(user[@"id"]);
+                if (!uid.length) { continue; }
+                self_.people[uid] = user;
+                [stamp appendFormat:@"%@,%@,%@,%@;", uid, STR(user[@"name"]), STR(user[@"avatar"]), STR(user[@"online"])];
+            }
+            notifyIfChanged(@"friends", stamp);
         }
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+        done();
     }];
     [LGAPI get:@"/users" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
-        if (!self_ || error) { return; }
-        NSArray *users = [json[@"users"] isKindOfClass:[NSArray class]] ? json[@"users"] : @[];
-        for (NSDictionary *user in users) {
-            NSString *uid = STR(user[@"id"]);
-            if (uid.length) { self_.people[uid] = user; }
+        if (!self_) { return; }
+        if (!error) {
+            NSArray *users = [json[@"users"] isKindOfClass:[NSArray class]] ? json[@"users"] : @[];
+            for (NSDictionary *user in users) {
+                NSString *uid = STR(user[@"id"]);
+                if (uid.length) { self_.people[uid] = user; }
+            }
         }
+        done();
     }];
     [LGAPI get:@"/group_list" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_ || error) { return; }
         NSArray *groups = [json[@"groups"] isKindOfClass:[NSArray class]] ? json[@"groups"] : @[];
+        NSMutableString *stamp = [NSMutableString string];
         for (NSDictionary *group in groups) {
             NSString *gid = STR(group[@"gid"] ?: group[@"id"]);
             if (!gid.length) { continue; }
             self_.groups[gid] = group;
+            [stamp appendFormat:@"%@,%@;", gid, STR(group[@"name"])];
             NSString *key = [NSString stringWithFormat:@"g:%@", gid];
             NSMutableDictionary *conv = [self_ convForKey:key create:YES];
             if (!STR(conv[@"lastText"]).length) { conv[@"lastText"] = @"群聊已创建，还没有消息"; }
         }
         [self_ save];
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+        notifyIfChanged(@"groups", stamp);
+        done();
     }];
     [LGAPI get:@"/friend_reqs" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
-        if (!self_ || error) { return; }
-        self_.requests = [json[@"requests"] isKindOfClass:[NSArray class]] ? json[@"requests"] : @[];
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+        if (!self_) { return; }
+        if (!error) {
+            NSArray *list = [json[@"requests"] isKindOfClass:[NSArray class]] ? json[@"requests"] : @[];
+            NSMutableString *stamp = [NSMutableString string];
+            for (NSDictionary *req in list) {
+                [stamp appendFormat:@"%@;", STR(req[@"id"])];
+            }
+            self_.requests = list;
+            notifyIfChanged(@"requests", stamp);
+        }
+        done();
     }];
 }
 
@@ -8909,7 +8988,9 @@ static void LGSeedPreviewData(void) {
 @property (nonatomic, copy) NSString *keyword;
 @property (nonatomic, strong) NSArray *contactLetters;
 @property (nonatomic, strong) NSArray *contactGroups;
+@property (nonatomic, assign) BOOL reloadScheduled;
 - (void)reloadAll;
+- (void)reloadLists;
 @end
 
 /** 取名字首字的拼音首字母，失败归 # */
@@ -8999,7 +9080,7 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.view addSubview:self.table];
 
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadAll)
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scheduleReloadLists)
                                                  name:@"LGChatDidChange" object:nil];
 
     UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(rowLongPressed:)];
@@ -9067,9 +9148,25 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     [self reloadAll];
 }
 
+- (void)scheduleReloadLists {
+    if (self.reloadScheduled) { return; }
+    self.reloadScheduled = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        self_.reloadScheduled = NO;
+        [self_ reloadLists];
+    });
+}
+
 - (void)reloadAll {
+    [[LGChatStore shared] refreshMeta];
+    [self reloadLists];
+}
+
+- (void)reloadLists {
     LGChatStore *store = [LGChatStore shared];
-    [store refreshMeta];
     self.convList = [store sortedConversations];
     NSMutableArray *contacts = [store.people.allValues mutableCopy];
     [contacts sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
@@ -13608,9 +13705,21 @@ static void LGToast(NSString *text) {
     self.table.dataSource = self;
     self.table.delegate = self;
     [self.view addSubview:self.table];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reload)
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scheduleReload)
                                                  name:@"LGChatDidChange" object:nil];
     [self reload];
+}
+
+- (void)scheduleReload {
+    if (self.reloadScheduled) { return; }
+    self.reloadScheduled = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        self_.reloadScheduled = NO;
+        [self_ reload];
+    });
 }
 
 - (void)dealloc {
