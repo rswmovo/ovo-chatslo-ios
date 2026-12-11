@@ -5862,12 +5862,8 @@ static NSString *LGContentWithoutTags(NSString *content) {
                                                  name:LGCoinsChangedNote object:nil];
     [self.view addSubview:self.coinBar];
 
-    self.statLabel = LBL(CGRectMake(24, 216, self.view.bounds.size.width - 48, 24), @"", 14, UIFontWeightMedium, M3OnSurface());
     self.statLabel.hidden = YES;
-    [self.view addSubview:self.statLabel];
-    self.vaccLabel = LBL(CGRectMake(24, 246, self.view.bounds.size.width - 48, 24), @"", 13, UIFontWeightRegular, M3Variant());
     self.vaccLabel.hidden = YES;
-    [self.view addSubview:self.vaccLabel];
 
     [self buildFeatureList];
 
@@ -5954,34 +5950,6 @@ static NSString *LGContentWithoutTags(NSString *content) {
         }
     }];
 
-    [LGAPI get:[NSString stringWithFormat:@"/videos_of?id=%@", uid] completion:^(NSDictionary *json, NSError *error) {
-        typeof(self) self_ = weakSelf;
-        if (!self_) { return; }
-        NSArray *videos = [json[@"moments"] isKindOfClass:[NSArray class]] ? json[@"moments"] : @[];
-        self_.statLabel.text = [NSString stringWithFormat:@"我的视频 · %lu 条", (unsigned long)videos.count];
-    }];
-
-    [LGAPI get:@"/vacc" completion:^(NSDictionary *json, NSError *error) {
-        typeof(self) self_ = weakSelf;
-        if (!self_) { return; }
-        if ([json[@"ok"] isEqual:@NO]) {
-            self_.vaccLabel.text = @"";
-            return;
-        }
-        NSDictionary *account = [json[@"account"] isKindOfClass:[NSDictionary class]] ? json[@"account"] : nil;
-        if (!account) { self_.vaccLabel.text = @""; return; }
-        NSString *vaccName = STR(account[@"name"]);
-        self_.vaccLabel.text = [NSString stringWithFormat:@"视频号 · %@", vaccName.length ? vaccName : @"未命名"];
-        NSString *avatar = AbsoluteURL(account[@"avatar"]);
-        if (avatar.length) {
-            [LGMedia imageFor:avatar completion:^(UIImage *img) {
-                typeof(self) self_2 = weakSelf;
-                if (!self_2 || !img) { return; }
-                self_2.avatarView.image = img;
-                [[self_2.avatarView viewWithTag:700] removeFromSuperview];
-            }];
-        }
-    }];
 }
 
 - (void)buildFeatureList {
@@ -6363,6 +6331,120 @@ static CGFloat LGAITextHeight(NSString *text, CGFloat maxW, CGFloat fontSize) {
 }
 
 @end
+
+#pragma mark - 好友请求
+
+@interface LGRequestsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) NSArray *rows;
+@end
+
+@implementation LGRequestsViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    CGFloat w = self.view.bounds.size.width;
+    UIButton *back = BTN(CGRectMake(10, 52, 40, 34), @"‹", self, @selector(backTapped));
+    back.titleLabel.font = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
+    [self.view addSubview:back];
+    [self.view addSubview:LBL(CGRectMake(56, 56, w - 76, 30), @"好友请求", 20, UIFontWeightBold, M3OnSurface())];
+
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 100, w, self.view.bounds.size.height - 100) style:UITableViewStylePlain];
+    self.table.backgroundColor = [UIColor clearColor];
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.rowHeight = 70;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    [self.view addSubview:self.table];
+    [self load];
+}
+
+- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+
+- (void)load {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:@"/friend_reqs" completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        NSArray *list = [json[@"requests"] isKindOfClass:[NSArray class]] ? json[@"requests"] : @[];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self_.rows = list;
+            [self_.table reloadData];
+        });
+    }];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return MAX(1, (NSInteger)self.rows.count);
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.backgroundColor = [UIColor clearColor];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    CGFloat w = tableView.bounds.size.width;
+    if (!self.rows.count) {
+        UILabel *empty = LBL(CGRectMake(0, 40, w, 24), @"没有新的好友请求", 13, UIFontWeightRegular, M3Variant());
+        empty.textAlignment = NSTextAlignmentCenter;
+        [cell.contentView addSubview:empty];
+        return cell;
+    }
+    NSDictionary *req = self.rows[indexPath.row];
+    NSDictionary *user = [req[@"user"] isKindOfClass:[NSDictionary class]] ? req[@"user"] : @{};
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, 5, w - 32, 60)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 16;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [cell.contentView addSubview:card];
+
+    UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake(12, 10, 40, 40)];
+    avatar.backgroundColor = M3High();
+    avatar.layer.cornerRadius = 20;
+    avatar.clipsToBounds = YES;
+    avatar.contentMode = UIViewContentModeScaleAspectFill;
+    [card addSubview:avatar];
+    NSString *name = STR(user[@"name"]);
+    UILabel *initial = LBL(avatar.bounds, name.length ? [name substringToIndex:1] : @"?", 16, UIFontWeightSemibold, M3Primary());
+    initial.textAlignment = NSTextAlignmentCenter;
+    [avatar addSubview:initial];
+    NSString *avatarURL = AbsoluteURL(STR(user[@"avatar"]));
+    if (avatarURL.length) {
+        [LGMedia imageFor:avatarURL completion:^(UIImage *image) {
+            if (image) { avatar.image = image; initial.text = @""; }
+        }];
+    }
+    [card addSubview:LBL(CGRectMake(62, 10, w - 210, 20), name.length ? name : @"用户", 15, UIFontWeightSemibold, M3OnSurface())];
+    NSString *msg = STR(req[@"msg"]);
+    [card addSubview:LBL(CGRectMake(62, 30, w - 210, 18), msg.length ? msg : @"请求加你为好友", 11, UIFontWeightRegular, M3Variant())];
+
+    UIButton *accept = FILLED(CGRectMake(w - 152, 14, 58, 32), @"接受", self, @selector(acceptTapped:));
+    accept.tag = indexPath.row;
+    accept.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    [card addSubview:accept];
+    UIButton *reject = BTN(CGRectMake(w - 88, 14, 44, 32), @"拒绝", self, @selector(rejectTapped:));
+    reject.tag = indexPath.row;
+    [card addSubview:reject];
+    return cell;
+}
+
+- (void)acceptTapped:(UIButton *)sender { [self respond:@"/friend_accept" index:sender.tag done:@"已添加"]; }
+- (void)rejectTapped:(UIButton *)sender { [self respond:@"/friend_reject" index:sender.tag done:@"已拒绝"]; }
+
+- (void)respond:(NSString *)path index:(NSInteger)index done:(NSString *)text {
+    if (index < 0 || index >= (NSInteger)self.rows.count) { return; }
+    NSInteger from = [self.rows[index][@"from"] integerValue];
+    if (from <= 0) { return; }
+    [LGAPI post:path body:@{@"from": @(from)} completion:^(NSDictionary *json, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            LGToast(error ? error.localizedDescription : text);
+            [self load];
+        });
+    }];
+}
+
+@end
+
 #pragma mark - 论坛
 
 static CGFloat LGForumTextH(NSString *text, CGFloat width, UIFont *font, NSInteger maxLines) {
@@ -6416,8 +6498,48 @@ static NSString *LGForumTagsText(NSDictionary *post) {
 @property (nonatomic, strong) UIImageView *image2;
 @property (nonatomic, strong) UIButton *likeButton;
 @property (nonatomic, strong) UIButton *replyButton;
+@property (nonatomic, strong) UIButton *favButton;
 + (CGFloat)heightForPost:(NSDictionary *)post width:(CGFloat)width expanded:(BOOL)expanded;
 - (void)applyPost:(NSDictionary *)post width:(CGFloat)width expanded:(BOOL)expanded target:(id)target;
+@end
+
+#pragma mark - 帖子收藏（本地）
+
+static NSMutableArray *LGForumFavList(void) {
+    NSArray *arr = [[NSUserDefaults standardUserDefaults] arrayForKey:@"lg.forum.fav"];
+    return arr ? [arr mutableCopy] : [NSMutableArray array];
+}
+
+static void LGForumFavSave(NSArray *list) {
+    [[NSUserDefaults standardUserDefaults] setObject:(list ?: @[]) forKey:@"lg.forum.fav"];
+}
+
+static BOOL LGForumFavHas(NSInteger pid) {
+    for (NSDictionary *p in LGForumFavList()) {
+        if ([p[@"id"] integerValue] == pid) { return YES; }
+    }
+    return NO;
+}
+
+/* 返回收藏后的状态 */
+static BOOL LGForumFavToggle(NSDictionary *post) {
+    NSInteger pid = [post[@"id"] integerValue];
+    if (pid <= 0) { return NO; }
+    NSMutableArray *list = LGForumFavList();
+    NSMutableArray *next = [NSMutableArray array];
+    BOOL removed = NO;
+    for (NSDictionary *p in list) {
+        if ([p[@"id"] integerValue] == pid) { removed = YES; continue; }
+        [next addObject:p];
+    }
+    if (!removed) { [next addObject:post]; }
+    LGForumFavSave(next);
+    return !removed;
+}
+
+@interface LGForumFavViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) NSArray *rows;
 @end
 
 @implementation LGForumCell
@@ -6508,6 +6630,10 @@ static NSString *LGForumTagsText(NSDictionary *post) {
     self.replyButton.tintColor = M3Variant();
     [self.replyButton setTitleColor:M3Variant() forState:UIControlStateNormal];
     [self.card addSubview:self.replyButton];
+
+    self.favButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.favButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    [self.card addSubview:self.favButton];
     return self;
 }
 
@@ -6595,6 +6721,16 @@ static NSString *LGForumTagsText(NSDictionary *post) {
     self.replyButton.tag = [post[@"id"] integerValue];
     [self.replyButton removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
     [self.replyButton addTarget:target action:@selector(forumReplyTapped:) forControlEvents:UIControlEventTouchUpInside];
+
+    BOOL faved = LGForumFavHas([post[@"id"] integerValue]);
+    self.favButton.frame = CGRectMake(inner - 62, y + 4, 70, 30);
+    [self.favButton setImage:[UIImage systemImageNamed:(faved ? @"bookmark.fill" : @"bookmark")] forState:UIControlStateNormal];
+    [self.favButton setTitle:(faved ? @" 已收藏" : @" 收藏") forState:UIControlStateNormal];
+    [self.favButton setTitleColor:(faved ? M3Primary() : M3Variant()) forState:UIControlStateNormal];
+    self.favButton.tintColor = faved ? M3Primary() : M3Variant();
+    self.favButton.tag = [post[@"id"] integerValue];
+    [self.favButton removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
+    [self.favButton addTarget:target action:@selector(forumFavTapped:) forControlEvents:UIControlEventTouchUpInside];
 }
 
 @end
@@ -6791,6 +6927,84 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     }] forControlEvents:UIControlEventTouchUpInside];
 }
 
+@implementation LGForumFavViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    CGFloat w = self.view.bounds.size.width;
+    UIButton *back = BTN(CGRectMake(10, 52, 40, 34), @"‹", self, @selector(backTapped));
+    back.titleLabel.font = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
+    [self.view addSubview:back];
+    [self.view addSubview:LBL(CGRectMake(56, 56, w - 76, 30), @"我的收藏", 20, UIFontWeightBold, M3OnSurface())];
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 100, w, self.view.bounds.size.height - 100) style:UITableViewStylePlain];
+    self.table.backgroundColor = [UIColor clearColor];
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.rowHeight = 92;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    [self.view addSubview:self.table];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.rows = [[LGForumFavList() reverseObjectEnumerator] allObjects];
+    [self.table reloadData];
+}
+
+- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return MAX(1, (NSInteger)self.rows.count);
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.backgroundColor = [UIColor clearColor];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    CGFloat w = tableView.bounds.size.width;
+    if (!self.rows.count) {
+        UILabel *empty = LBL(CGRectMake(0, 48, w, 24), @"还没有收藏的帖子", 13, UIFontWeightRegular, M3Variant());
+        empty.textAlignment = NSTextAlignmentCenter;
+        [cell.contentView addSubview:empty];
+        return cell;
+    }
+    NSDictionary *post = self.rows[indexPath.row];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, 6, w - 32, 80)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 18;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [cell.contentView addSubview:card];
+    UILabel *name = LBL(CGRectMake(14, 10, w - 90, 18), STR(post[@"name"]).length ? STR(post[@"name"]) : @"用户", 12, UIFontWeightSemibold, M3Primary());
+    [card addSubview:name];
+    UILabel *text = LBL(CGRectMake(14, 30, w - 76, 40), STR(post[@"text"]), 13, UIFontWeightRegular, M3OnSurface());
+    text.numberOfLines = 2;
+    [card addSubview:text];
+    UIButton *del = BTN(CGRectMake(w - 68, 10, 36, 30), @"", self, @selector(removeTapped:));
+    [del setImage:[UIImage systemImageNamed:@"bookmark.fill"] forState:UIControlStateNormal];
+    del.tintColor = M3Primary();
+    del.tag = indexPath.row;
+    [card addSubview:del];
+    return cell;
+}
+
+- (void)removeTapped:(UIButton *)sender {
+    NSInteger index = sender.tag;
+    if (index < 0 || index >= (NSInteger)self.rows.count) { return; }
+    LGForumFavToggle(self.rows[index]);
+    self.rows = [[LGForumFavList() reverseObjectEnumerator] allObjects];
+    [self.table reloadData];
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.row >= (NSInteger)self.rows.count) { return; }
+    ForumDetailViewController *page = [[ForumDetailViewController alloc] initWithPost:self.rows[indexPath.row]];
+    [self.navigationController pushViewController:page animated:YES];
+}
+
+@end
+
 @implementation ForumViewController
 
 - (void)viewDidLoad {
@@ -6813,6 +7027,13 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     }
     UILabel *title = LBL(CGRectMake(titleX, 62, 200, 30), @"论坛", 26, UIFontWeightBold, M3OnSurface());
     [self.view addSubview:title];
+
+    UIButton *favEntry = [UIButton buttonWithType:UIButtonTypeSystem];
+    favEntry.frame = CGRectMake(w - 110, 60, 40, 40);
+    [favEntry setImage:[UIImage systemImageNamed:@"bookmark"] forState:UIControlStateNormal];
+    favEntry.tintColor = M3Primary();
+    [favEntry addTarget:self action:@selector(favEntryTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:favEntry];
 
     UIButton *search = [UIButton buttonWithType:UIButtonTypeSystem];
     search.frame = CGRectMake(w - 64, 60, 40, 40);
@@ -6931,6 +7152,22 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         if (page == 1) { LGForumReplyCacheReset(); }
         [self_ prefetchReplies:list];
     });
+}
+
+- (void)favEntryTapped {
+    [self.navigationController pushViewController:[[LGForumFavViewController alloc] init] animated:YES];
+}
+
+- (void)forumFavTapped:(UIButton *)sender {
+    NSInteger pid = sender.tag;
+    NSDictionary *target = nil;
+    for (NSDictionary *p in self.posts) {
+        if ([p[@"id"] integerValue] == pid) { target = p; break; }
+    }
+    if (!target) { return; }
+    BOOL on = LGForumFavToggle(target);
+    LGToast(on ? @"已收藏" : @"已取消收藏");
+    [self.table reloadData];
 }
 
 - (void)prefetchReplies:(NSArray *)list {
@@ -7769,9 +8006,11 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
 - (void)addImageTapped {
     if (self.imageURLs.count >= 2) { LGToast(@"最多只能带 2 张图"); return; }
     if (self.uploading) { LGToast(@"图片还在上传"); return; }
+    [self.view endEditing:YES];
     UIImagePickerController *picker = [[UIImagePickerController alloc] init];
     picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
     picker.delegate = self;
+    picker.allowsEditing = NO;
     [self presentViewController:picker animated:YES completion:nil];
 }
 
@@ -7801,9 +8040,9 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     for (UIView *v in self.imageViews) { [v removeFromSuperview]; }
     [self.imageViews removeAllObjects];
     CGFloat w = self.view.bounds.size.width;
-    CGFloat x = 136;
+    CGFloat x = 16;
     for (NSInteger i = 0; i < (NSInteger)self.imageURLs.count; i++) {
-        UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(x, 318, 76, 76)];
+        UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(x, 318, 108, 76)];
         iv.backgroundColor = M3High();
         iv.contentMode = UIViewContentModeScaleAspectFill;
         iv.clipsToBounds = YES;
@@ -7817,12 +8056,14 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
         [iv addGestureRecognizer:tap];
         [self.scroll addSubview:iv];
         [self.imageViews addObject:iv];
-        x += 86;
+        x += 116;
     }
     if (self.imageURLs.count >= 2) {
         self.addImageButton.hidden = YES;
     } else {
         self.addImageButton.hidden = NO;
+        self.addImageButton.frame = CGRectMake(x, 318, 108, 76);
+        [self.scroll bringSubviewToFront:self.addImageButton];
     }
     (void)w;
 }
@@ -10075,12 +10316,9 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     self.bubble.backgroundColor = [UIColor clearColor];
     self.audioGradient.frame = self.bubble.bounds;
     self.audioGradient.cornerRadius = 11;
-    /* 语音专属渐变：自己的是青绿→靛紫，对方是靛蓝→雾绿，文本消息无法伪造 */
-    self.audioGradient.colors = mine
-        ? @[(id)[UIColor colorWithRed:0.03 green:0.68 blue:0.58 alpha:1.0].CGColor,
-            (id)[UIColor colorWithRed:0.42 green:0.31 blue:0.86 alpha:1.0].CGColor]
-        : @[(id)[UIColor colorWithRed:0.26 green:0.43 blue:0.90 alpha:1.0].CGColor,
-            (id)[UIColor colorWithRed:0.34 green:0.72 blue:0.62 alpha:1.0].CGColor];
+    /* 简约风：和文字气泡同色，不再用彩色渐变 */
+    UIColor *flat = mine ? M3BubbleMine() : M3BubbleOther();
+    self.audioGradient.colors = @[(id)flat.CGColor, (id)flat.CGColor];
     self.audioIcon.frame = CGRectMake(12, 12, 18, 18);
     self.audioTime.frame = CGRectMake(36, 11, 44, 20);
     NSDictionary *audio = [message[@"audio"] isKindOfClass:[NSDictionary class]] ? message[@"audio"] : @{};
@@ -10090,9 +10328,10 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
     self.audioBars.frame = CGRectMake(82, 10, 26, 22);
     [self.audioBars.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
     CGFloat heights[6] = {8, 15, 19, 12, 17, 9};
+    UIColor *barColor = mine ? M3BubbleMineInk() : M3BubbleOtherInk();
     for (NSInteger i = 0; i < 6; i++) {
         UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(i * 4, 22 - heights[i], 2.5, heights[i])];
-        bar.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
+        bar.backgroundColor = [barColor colorWithAlphaComponent:0.85];
         bar.layer.cornerRadius = 1.2;
         [self.audioBars addSubview:bar];
     }
@@ -10433,23 +10672,13 @@ void LGRemarkSet(NSInteger uid, NSString *remark) {
         search.tintColor = M3Primary();
         [header addSubview:search];
     }
-    CGFloat moreX = isDirect ? (w - 142) : (w - 54);
+    CGFloat moreX = (w - 54);
     UIButton *more = BTN(CGRectMake(moreX, 52, 42, 40), @"", self, @selector(moreTapped));
     [more setImage:LGIconImage(@"ellipsis", 20) forState:UIControlStateNormal];
     more.tintColor = M3Primary();
     [header addSubview:more];
 
     if (isDirect) {
-        UIButton *video = BTN(CGRectMake(w - 100, 52, 42, 40), @"", self, @selector(videoCallTapped));
-        [video setImage:LGIconImage(@"video.fill", 20) forState:UIControlStateNormal];
-        video.tintColor = M3Primary();
-        [header addSubview:video];
-
-        UIButton *phone = BTN(CGRectMake(w - 58, 52, 42, 40), @"", self, @selector(callTapped));
-        [phone setImage:[UIImage systemImageNamed:@"phone.fill"] forState:UIControlStateNormal];
-        phone.tintColor = M3Primary();
-        [header addSubview:phone];
-
         [self refreshPeerStatus];
     }
 
@@ -13914,6 +14143,12 @@ static void LGToast(NSString *text) {
     self.idLabel.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:self.idLabel];
 
+    /* 积分：自己的显示真实值，别人的服务端不公开，显示占位 */
+    UILabel *points = LBL(CGRectMake(24, 300, w - 48, 34), @"", 13, UIFontWeightSemibold, M3OnSurface());
+    points.textAlignment = NSTextAlignmentCenter;
+    points.tag = 872;
+    [self.view addSubview:points];
+
     [self.view addSubview:FILLED(CGRectMake(24, 320, w - 48, 48), @"发消息", self, @selector(messageTapped))];
     [self.view addSubview:BTN(CGRectMake(24, 380, (w - 60) / 2, 44), @"添加好友", self, @selector(addTapped))];
     [self.view addSubview:BTN(CGRectMake(36 + (w - 60) / 2, 380, (w - 60) / 2, 44), @"拉黑", self, @selector(blockTapped))];
@@ -13921,6 +14156,23 @@ static void LGToast(NSString *text) {
 
     [self applyUser:self.user];
     [self reloadProfile];
+    [self loadPoints];
+}
+
+- (void)loadPoints {
+    __weak typeof(self) weakSelf = self;
+    UILabel *points = (UILabel *)[self.view viewWithTag:872];
+    NSString *uid = STR(self.user[@"id"]);
+    if ([uid isEqualToString:LGMeId()]) {
+        [LGAPI get:@"/coin_my" completion:^(NSDictionary *json, NSError *error) {
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            UILabel *label = (UILabel *)[self_.view viewWithTag:872];
+            label.text = [NSString stringWithFormat:@"积分 %ld", (long)[json[@"coins"] integerValue]];
+        }];
+    } else {
+        points.text = @"积分 —";
+    }
 }
 
 - (void)applyUser:(NSDictionary *)user {
@@ -14314,7 +14566,11 @@ static void LGUploadFile(NSData *data, NSString *filename, NSString *mime, void 
             id json = responseData.length ? [NSJSONSerialization JSONObjectWithData:responseData options:0 error:nil] : nil;
             NSString *url = [json isKindOfClass:[NSDictionary class]] ? STR(json[@"url"]) : @"";
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!url.length) { LGToast(error ? error.localizedDescription : @"上传失败"); return; }
+                if (!url.length) {
+                    LGToast(error ? error.localizedDescription : @"上传失败，换一张图再试");
+                    if (done) { done(nil); }
+                    return;
+                }
                 if (done) { done(url); }
             });
         }];
@@ -14382,7 +14638,11 @@ static void LGUploadImage(UIImage *image, void (^done)(NSString *url)) {
             id json = responseData.length ? [NSJSONSerialization JSONObjectWithData:responseData options:0 error:nil] : nil;
             NSString *url = [json isKindOfClass:[NSDictionary class]] ? STR(json[@"url"]) : @"";
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!url.length) { LGToast(error ? error.localizedDescription : @"上传失败"); return; }
+                if (!url.length) {
+                    LGToast(error ? error.localizedDescription : @"上传失败，换一张图再试");
+                    if (done) { done(nil); }
+                    return;
+                }
                 if (done) { done(url); }
             });
         }];
@@ -18417,7 +18677,7 @@ static NSString *LGChatMediaDir(void) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 2 : (NSInteger)self.friends.count;
+    return section == 0 ? 3 : (NSInteger)self.friends.count;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 34; }
@@ -18442,14 +18702,17 @@ static NSString *LGChatMediaDir(void) {
 
     if (indexPath.section == 0) {
         BOOL forumRow = indexPath.row == 0;
+        BOOL reqRow = indexPath.row == 1;
+        NSString *rowIcon = forumRow ? @"text.bubble.fill" : (reqRow ? @"person.badge.plus" : @"bell.fill");
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(14, 18, 20, 20)];
-        icon.image = LGIconImage(forumRow ? @"text.bubble.fill" : @"bell.fill", 18);
+        icon.image = LGIconImage(rowIcon, 18);
         icon.tintColor = M3Primary();
         icon.contentMode = UIViewContentModeScaleAspectFit;
         [card addSubview:icon];
-        UILabel *name = LBL(CGRectMake(44, 17, w - 160, 22), forumRow ? @"论坛" : @"消息", 15, UIFontWeightMedium, M3OnSurface());
+        NSString *rowTitle = forumRow ? @"论坛" : (reqRow ? @"好友请求" : @"消息");
+        UILabel *name = LBL(CGRectMake(44, 17, w - 160, 22), rowTitle, 15, UIFontWeightMedium, M3OnSurface());
         [card addSubview:name];
-        if (!forumRow && self.notifUnread > 0) {
+        if (!forumRow && !reqRow && self.notifUnread > 0) {
             UILabel *badge = LBL(CGRectMake(w - 100, 19, 26, 18), [NSString stringWithFormat:@"%ld", (long)self.notifUnread],
                                  10.5, UIFontWeightSemibold, [UIColor whiteColor]);
             badge.textAlignment = NSTextAlignmentCenter;
@@ -18494,6 +18757,9 @@ static NSString *LGChatMediaDir(void) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == 0) {
         if (indexPath.row == 0) { if (self.onOpenForum) { self.onOpenForum(); } }
+        else if (indexPath.row == 1) {
+            [self.navigationController pushViewController:[[LGRequestsViewController alloc] init] animated:YES];
+        }
         else { if (self.onOpenNotif) { self.onOpenNotif(); } }
         return;
     }
@@ -18612,23 +18878,7 @@ static NSString *LGChatMediaDir(void) {
     self.table.estimatedRowHeight = 120;
 
     CGFloat w = self.view.bounds.size.width;
-    UIView *head = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 78)];
-    head.backgroundColor = [UIColor clearColor];
-    UIButton *entry = [UIButton buttonWithType:UIButtonTypeCustom];
-    entry.frame = CGRectMake(16, 12, w - 32, 58);
-    entry.backgroundColor = M3Container();
-    entry.layer.cornerRadius = 18;
-    entry.layer.cornerCurve = kCACornerCurveContinuous;
-    entry.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    [entry setTitle:@"  LU 视频 · 我的视频号" forState:UIControlStateNormal];
-    [entry setTitleColor:M3OnSurface() forState:UIControlStateNormal];
-    entry.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    [entry setImage:LGIconImage(@"play.rectangle.fill", 22) forState:UIControlStateNormal];
-    entry.tintColor = M3Primary();
-    entry.imageEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 10);
-    [entry addTarget:self action:@selector(luEntryTapped) forControlEvents:UIControlEventTouchUpInside];
-    [head addSubview:entry];
-    self.table.tableHeaderView = head;
+    /* 视频号主页（关注 / 粉丝）已下线，这里不再放入口 */
 
     [self load];
 }
@@ -19284,6 +19534,8 @@ static __weak CallViewController *gCurrentCall = nil;
 }
 
 - (void)callEvent:(NSNotification *)note {
+    /* 语音、视频通话已下架，服务端信号不再弹窗 */
+    return;
     NSDictionary *event = [note.object isKindOfClass:[NSDictionary class]] ? note.object : nil;
     if (!event) { return; }
     if (![STR(event[@"action"]) isEqualToString:@"ring"]) { return; }
@@ -23997,6 +24249,14 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 
 - (void)loadProfile {
     __weak typeof(self) weakSelf = self;
+    /* 群里点人：先吃本地已有资料，再重试拉一次，别一片空白 */
+    NSDictionary *cached = [LGChatStore shared].people[[NSString stringWithFormat:@"%ld", (long)self.uid]];
+    if (cached) {
+        NSString *cn = STR(cached[@"name"]);
+        if (cn.length) { _name.text = cn; }
+        NSString *cs = STR(cached[@"signature"]);
+        if (cs.length) { _sign.text = cs; }
+    }
     [LGAPI get:[NSString stringWithFormat:@"/profile?id=%ld", (long)self.uid] completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
@@ -24006,6 +24266,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
             if (!name.length) { name = self_.fallbackName; }
             self_->_name.text = name;
             self_->_sign.text = STR(user[@"signature"]).length ? STR(user[@"signature"]) : @"这个人很懒，什么都没写";
+            if (!user) { self_->_sign.text = @"简介加载失败，点右上角重进试试"; }
             NSString *avatar = AbsoluteURL(STR(user[@"avatar"]));
             if (avatar.length) {
                 __weak UIImageView *weakAvatar = self_->_avatar;
