@@ -7552,7 +7552,15 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
 @end
 
 
-@implementation ForumDetailViewController
+@implementation ForumDetailViewController {
+    NSTimer *_voiceTimer;
+    NSInteger _voiceTimerTag;
+}
+
+- (NSTimer *)voiceTimer { return _voiceTimer; }
+- (void)setVoiceTimer:(NSTimer *)t { _voiceTimer = t; }
+- (NSInteger)voiceTimerTag { return _voiceTimerTag; }
+- (void)setVoiceTimerTag:(NSInteger)tag { _voiceTimerTag = tag; }
 
 - (instancetype)initWithPost:(NSDictionary *)post {
     self = [super init];
@@ -8218,10 +8226,71 @@ static void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), voi
     if (![[LGRecorder shared] start]) { return; }
     self.voiceButton.backgroundColor = [UIColor colorWithRed:0.94 green:0.19 blue:0.24 alpha:0.15];
     self.voiceButton.tintColor = [UIColor colorWithRed:0.94 green:0.19 blue:0.24 alpha:1];
-    LGToast(@"松开发送，上滑取消");
+    [self showVoiceHUD];
+}
+
+- (void)showVoiceHUD {
+    [self hideVoiceHUD];
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    UIView *hud = [[UIView alloc] initWithFrame:CGRectMake((w - 190) / 2, h - 250, 190, 116)];
+    hud.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.82];
+    hud.layer.cornerRadius = 20;
+    hud.layer.cornerCurve = kCACornerCurveContinuous;
+    hud.tag = 7710;
+    [self.view addSubview:hud];
+
+    UILabel *sec = LBL(CGRectMake(0, 12, 190, 26), @"0.0″", 17, UIFontWeightSemibold, [UIColor whiteColor]);
+    sec.textAlignment = NSTextAlignmentCenter;
+    sec.tag = 7711;
+    [hud addSubview:sec];
+
+    NSMutableArray *bars = [NSMutableArray array];
+    for (NSInteger i = 0; i < 9; i++) {
+        UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(24 + i * 16, 70, 4, 8)];
+        bar.backgroundColor = [UIColor whiteColor];
+        bar.layer.cornerRadius = 2;
+        bar.tag = 7720 + i;
+        [hud addSubview:bar];
+        [bars addObject:bar];
+    }
+
+    UILabel *tip = LBL(CGRectMake(0, 86, 190, 18), @"松开 发送", 11.5, UIFontWeightRegular,
+                       [[UIColor whiteColor] colorWithAlphaComponent:0.6]);
+    tip.textAlignment = NSTextAlignmentCenter;
+    [hud addSubview:tip];
+
+    NSTimeInterval start = CACurrentMediaTime();
+    __weak typeof(self) weakSelf = self;
+    self.voiceTimer = [NSTimer scheduledTimerWithTimeInterval:0.08 repeats:YES block:^(NSTimer *t) {
+        typeof(self) self_ = weakSelf;
+        UIView *h = [self_.view viewWithTag:7710];
+        if (!self_ || !h) { [t invalidate]; return; }
+        double elapsed = CACurrentMediaTime() - start;
+        UILabel *sl = (UILabel *)[h viewWithTag:7711];
+        sl.text = [NSString stringWithFormat:@"%.1f″", elapsed];
+        for (NSInteger i = 0; i < 9; i++) {
+            UIView *bar = [h viewWithTag:7720 + i];
+            CGFloat base = 0.35 + 0.65 * fabs(sin(elapsed * 6.0 + i * 0.7));
+            CGFloat hh = 6 + base * 26;
+            bar.frame = CGRectMake(24 + i * 16, 78 - hh / 2 - 4, 4, hh);
+        }
+        if (elapsed >= 60) {
+            UILabel *tl = (UILabel *)[h viewWithTag:7712];
+            tl.text = @"最多 60 秒";
+        }
+    }];
+    self.voiceTimerTag = 7710;
+}
+
+- (void)hideVoiceHUD {
+    if (self.voiceTimer) { [self.voiceTimer invalidate]; self.voiceTimer = nil; }
+    for (UIView *v in self.view.subviews) {
+        if (v.tag == 7710) { [v removeFromSuperview]; }
+    }
 }
 
 - (void)voiceUp {
+    [self hideVoiceHUD];
     if (![[LGRecorder shared] recording]) {
         self.voiceButton.backgroundColor = [UIColor clearColor];
         self.voiceButton.tintColor = M3Primary();
@@ -26297,6 +26366,11 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     NSMutableDictionary *conv = [[LGChatStore shared] convForKey:@"g:114514" create:NO];
     NSArray *raw = conv[@"messages"] ?: @[];
     NSMutableArray *list = [NSMutableArray array];
+    /* 本地刚发还没回执的消息先记下来，否则被服务端列表一覆盖就“发出去就没了” */
+    NSMutableArray *pending = [NSMutableArray array];
+    for (NSDictionary *m in self.messages) {
+        if ([m[@"pending"] boolValue]) { [pending addObject:m]; }
+    }
     for (NSDictionary *m in raw) {
         NSString *type = STR(m[@"type"]);
         if (type.length && ![type isEqualToString:@"text"]) { continue; }
@@ -26307,6 +26381,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         cp[@"_text"] = text;
         [list addObject:cp];
     }
+    [list addObjectsFromArray:pending];
     if (list.count == self.messages.count) {
         BOOL same = YES;
         for (NSInteger i = 0; i < (NSInteger)list.count; i++) {
@@ -26328,8 +26403,8 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSDictionary *m = self.messages[indexPath.row];
-    CGFloat textH = LGForumTextH(STR(m[@"_text"]), tableView.bounds.size.width - 120, [UIFont systemFontOfSize:14], 0);
-    return 24 + MAX(20, textH) + 10;
+    CGFloat textH = LGForumTextH(STR(m[@"_text"]), tableView.bounds.size.width - 156, [UIFont systemFontOfSize:14], 0);
+    return 34 + MAX(20, textH) + 10;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -26338,6 +26413,18 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"ny"];
         cell.backgroundColor = [UIColor clearColor];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectZero];
+        avatar.tag = 9104;
+        avatar.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
+        avatar.layer.cornerRadius = 16;
+        avatar.layer.cornerCurve = kCACornerCurveContinuous;
+        avatar.clipsToBounds = YES;
+        avatar.contentMode = UIViewContentModeScaleAspectFill;
+        [cell.contentView addSubview:avatar];
+        UILabel *initial = LBL(CGRectZero, @"", 13, UIFontWeightSemibold, [UIColor whiteColor]);
+        initial.textAlignment = NSTextAlignmentCenter;
+        initial.tag = 9105;
+        [avatar addSubview:initial];
         UILabel *name = LBL(CGRectZero, @"", 11, UIFontWeightMedium, [[UIColor whiteColor] colorWithAlphaComponent:0.45]);
         name.tag = 9101;
         [cell.contentView addSubview:name];
@@ -26357,13 +26444,31 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     NSString *name = STR(m[@"from_name"]);
     if (!name.length) { name = [[LGChatStore shared].people[from][@"name"] description]; }
     if (!name.length) { name = [from isEqualToString:LGMeId()] ? @"我" : ([from isEqualToString:@"0"] ? @"官方" : [NSString stringWithFormat:@"用户 %@", from]); }
+    UIImageView *avatar = [cell.contentView viewWithTag:9104];
+    avatar.frame = CGRectMake(12, 16, 32, 32);
+    UILabel *initial = [avatar viewWithTag:9105];
+    initial.frame = avatar.bounds;
+    initial.text = name.length ? [name substringToIndex:1] : @"?";
+    avatar.image = nil;
+    NSString *avatarURL = AbsoluteURL(STR(m[@"from_avatar"]));
+    if (!avatarURL.length) { avatarURL = AbsoluteURL(STR(m[@"avatar"])); }
+    if (!avatarURL.length) { avatarURL = AbsoluteURL(STR([LGChatStore shared].people[from][@"avatar"])); }
+    if (!avatarURL.length && [from isEqualToString:LGMeId()]) {
+        avatarURL = AbsoluteURL(STR([LGSession user][@"avatar"]));
+    }
+    if (avatarURL.length) {
+        [LGMedia imageFor:avatarURL completion:^(UIImage *img) {
+            if (img) { avatar.image = img; initial.hidden = YES; }
+        }];
+    }
+
     UILabel *nameLab = [cell.contentView viewWithTag:9101];
-    nameLab.frame = CGRectMake(16, 2, tableView.bounds.size.width - 32, 14);
+    nameLab.frame = CGRectMake(52, 2, tableView.bounds.size.width - 68, 14);
     nameLab.text = name;
-    CGFloat textW = tableView.bounds.size.width - 120;
+    CGFloat textW = tableView.bounds.size.width - 156;
     CGFloat textH = LGForumTextH(STR(m[@"_text"]), textW, [UIFont systemFontOfSize:14], 0);
     UIView *bubble = [cell.contentView viewWithTag:9102];
-    bubble.frame = CGRectMake(16, 20, MIN(tableView.bounds.size.width - 48, textW + 24), MAX(20, textH) + 12);
+    bubble.frame = CGRectMake(52, 20, MIN(tableView.bounds.size.width - 84, textW + 24), MAX(20, textH) + 12);
     UILabel *body = [cell.contentView viewWithTag:9103];
     body.frame = CGRectInset(bubble.frame, 12, 6);
     body.text = STR(m[@"_text"]);
@@ -26387,6 +26492,8 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         @"type": @"text",
         @"content": text,
         @"from": LGMeId() ?: @"",
+        @"from_name": @"我",
+        @"gid": @114514,
         @"ts": @(now),
         @"pending": @YES,
         @"_text": text
@@ -26408,8 +26515,16 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
                 NSString *sid = STR(json[@"id"]);
                 if (sid.length) { local[@"id"] = sid; }
                 NSDictionary *echo = [json[@"message"] isKindOfClass:[NSDictionary class]] ? json[@"message"] : nil;
-                if (echo) { [[LGChatStore shared] ingest:echo]; }
-                else { [[LGChatStore shared] ingest:local]; [[LGChatStore shared] save]; }
+                NSMutableDictionary *toIngest = echo ? [echo mutableCopy] : [local mutableCopy];
+                [toIngest removeObjectForKey:@"pending"];
+                [toIngest removeObjectForKey:@"_text"];
+                if (!toIngest[@"gid"]) { toIngest[@"gid"] = @114514; }
+                if (!STR(toIngest[@"content"]).length) { toIngest[@"content"] = text; }
+                if (!STR(toIngest[@"from"]).length) { toIngest[@"from"] = LGMeId() ?: @""; }
+                if (!toIngest[@"ts"]) { toIngest[@"ts"] = @(now); }
+                [[LGChatStore shared] ingest:toIngest];
+                [[LGChatStore shared] save];
+                local[@"pending"] = @NO;
             }
             [self_.table reloadData];
         });
