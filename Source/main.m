@@ -6164,7 +6164,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
         @"修改密码": @"安全与关于", @"绑定邮箱": @"安全与关于", @"应用锁": @"安全与关于",
         @"关于": @"更多", @"自动更新": @"更多"
     };
-    CGFloat w2 = w - 32;
+    CGFloat cardW = w - 32;
     CGFloat y = 10;
     NSString *lastGroup = nil;
     UIView *card = nil;
@@ -6172,23 +6172,27 @@ static NSString *LGContentWithoutTags(NSString *content) {
     for (NSDictionary *item in items) {
         NSString *g = groupOf[STR(item[@"title"])];
         if (!g.length) { continue; }
-        if (!card || ![g isEqualToString:lastGroup]) {
-            if (card) { y += 14; }
+        if (card && ![g isEqualToString:lastGroup]) {
+            card.frame = CGRectMake(16, cardTop, cardW, cardH);
+            y = cardTop + cardH + 16;
+            card = nil;
+        }
+        if (!card) {
             UILabel *hdr = LBL(CGRectMake(24, y, w - 48, 18), g, 11.5, UIFontWeightMedium, M3Variant());
             [scroll addSubview:hdr];
             y += 22;
-            card = [[UIView alloc] initWithFrame:CGRectMake(16, y, w2, 0)];
+            cardTop = y;
+            cardH = 0;
+            card = [[UIView alloc] initWithFrame:CGRectMake(16, cardTop, cardW, 0)];
             card.backgroundColor = M3Container();
             card.layer.cornerRadius = 20;
             card.layer.cornerCurve = kCACornerCurveContinuous;
             card.clipsToBounds = YES;
             [scroll addSubview:card];
-            cardTop = y;
-            cardH = 0;
             lastGroup = g;
         }
         CGFloat rowY = cardH;
-        UIControl *row = [[UIControl alloc] initWithFrame:CGRectMake(0, rowY, w2, 60)];
+        UIControl *row = [[UIControl alloc] initWithFrame:CGRectMake(0, rowY, cardW, 60)];
         row.backgroundColor = [UIColor clearColor];
         row.tag = [items indexOfObject:item];
         [row addTarget:self action:@selector(featureRowTapped:) forControlEvents:UIControlEventTouchUpInside];
@@ -6200,26 +6204,28 @@ static NSString *LGContentWithoutTags(NSString *content) {
         icon.contentMode = UIViewContentModeScaleAspectFit;
         [row addSubview:icon];
 
-        UILabel *title = LBL(CGRectMake(58, 12, w2 - 110, 22), LGT(STR(item[@"title"])), 15, UIFontWeightSemibold, M3OnSurface());
+        UILabel *title = LBL(CGRectMake(58, 12, cardW - 110, 22), LGT(STR(item[@"title"])), 15, UIFontWeightSemibold, M3OnSurface());
         [row addSubview:title];
-        UILabel *desc = LBL(CGRectMake(58, 32, w2 - 110, 18), LGT(STR(item[@"desc"])), 12, UIFontWeightRegular, M3Variant());
+        UILabel *desc = LBL(CGRectMake(58, 32, cardW - 110, 18), LGT(STR(item[@"desc"])), 12, UIFontWeightRegular, M3Variant());
         [row addSubview:desc];
 
-        UIImageView *arrow = [[UIImageView alloc] initWithFrame:CGRectMake(w2 - 34, 22, 16, 16)];
+        UIImageView *arrow = [[UIImageView alloc] initWithFrame:CGRectMake(cardW - 34, 22, 16, 16)];
         arrow.image = [UIImage systemImageNamed:@"chevron.right"];
         arrow.tintColor = M3Variant();
         [row addSubview:arrow];
 
-        cardH += 60;
         if (rowY > 0) {
-            UIView *line = [[UIView alloc] initWithFrame:CGRectMake(58, rowY, w2 - 58, 0.5)];
+            UIView *line = [[UIView alloc] initWithFrame:CGRectMake(58, rowY, cardW - 58, 0.5)];
             line.backgroundColor = [M3Variant() colorWithAlphaComponent:0.16];
             [card addSubview:line];
         }
-        card.frame = CGRectMake(16, cardTop, w2, cardH);
+        cardH += 60;
     }
-    y = cardTop + cardH;
-    scroll.contentSize = CGSizeMake(w, y + 20);
+    if (card) {
+        card.frame = CGRectMake(16, cardTop, cardW, cardH);
+        y = cardTop + cardH;
+    }
+    scroll.contentSize = CGSizeMake(w, y + 24);
 
     /* 退出登录固定在最下面，永远看得见 */
     UIButton *logout = BTN(CGRectMake(16, self.view.bounds.size.height - 108, w - 32, 40), @"退出登录", self, @selector(logoutTapped));
@@ -15887,6 +15893,9 @@ static UIView *LGProfileCover(CGFloat width, CGFloat height) {
     UIView *cover = LGProfileCover(w, 232);
     cover.tag = 880;
     [self.view addSubview:cover];
+    [self.view bringSubviewToFront:back];
+    /* 封面后加会盖住返回键，这里把返回键提到最上层 */
+    [self.view bringSubviewToFront:back];
 
     UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake((w - 92) / 2, 172, 92, 92)];
     avatar.backgroundColor = M3High();
