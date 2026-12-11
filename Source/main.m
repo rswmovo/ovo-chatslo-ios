@@ -13510,6 +13510,7 @@ static void LGWarmupSocial(void) {
     UIAlertController *list = [UIAlertController alertControllerWithTitle:@"选群名片" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
     for (NSDictionary *g in groups) {
+        if ([STR(g[@"id"]) integerValue] == 14514) { continue; }
         NSString *name = STR(g[@"name"]);
         if (!name.length) { continue; }
         [list addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -25941,7 +25942,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     NSMutableArray *groupList = [NSMutableArray array];
     for (NSDictionary *g in [LGChatStore shared].groups.allValues) {
         NSInteger gid = [STR(g[@"id"]) integerValue];
-        if (gid <= 0) { continue; }
+        if (gid <= 0 || gid == 14514) { continue; }
         NSString *name = STR(g[@"name"]);
         if (!name.length) { name = @"群聊"; }
         NSInteger count = [g[@"member_count"] integerValue] ?: [g[@"members"] integerValue];
@@ -26179,6 +26180,8 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 
 #pragma mark - 跨年半屏群聊
 
+#pragma mark - 跨年半屏群聊
+
 @interface LGNyChatPanel : UIView <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) NSMutableArray *messages;
@@ -26194,12 +26197,12 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         self.backgroundColor = [UIColor colorWithRed:0.075 green:0.07 blue:0.09 alpha:1.0];
         self.layer.cornerRadius = 22;
         self.layer.cornerCurve = kCACornerCurveContinuous;
-        self.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        self.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner;
         self.clipsToBounds = YES;
         self.messages = [NSMutableArray array];
 
         UIButton *collapse = [UIButton buttonWithType:UIButtonTypeSystem];
-        collapse.frame = CGRectMake(12, 10, 40, 32);
+        collapse.frame = CGRectMake(10, 10, 40, 32);
         [collapse setImage:[UIImage systemImageNamed:@"chevron.down"] forState:UIControlStateNormal];
         collapse.tintColor = [UIColor whiteColor];
         collapse.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10];
@@ -26207,7 +26210,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         [collapse addTarget:self action:@selector(collapseTapped) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:collapse];
 
-        UILabel *title = LBL(CGRectMake(60, 10, frame.size.width - 120, 32), @"2027 跨年群 · 14514", 14, UIFontWeightSemibold, [UIColor whiteColor]);
+        UILabel *title = LBL(CGRectMake(56, 10, frame.size.width - 220, 32), @"2027 跨年群 · 14514", 14, UIFontWeightSemibold, [UIColor whiteColor]);
         title.textAlignment = NSTextAlignmentCenter;
         title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         [self addSubview:title];
@@ -26233,7 +26236,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         bar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
         [self addSubview:bar];
 
-        self.input = [[UITextField alloc] initWithFrame:CGRectMake(14, 10, frame.size.width - 14 - 106, 36)];
+        self.input = [[UITextField alloc] initWithFrame:CGRectMake(14, 10, frame.size.width - 28, 36)];
         self.input.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10];
         self.input.layer.cornerRadius = 18;
         self.input.layer.cornerCurve = kCACornerCurveContinuous;
@@ -26249,14 +26252,6 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         self.input.delegate = self;
         self.input.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         [bar addSubview:self.input];
-
-        UIButton *emoji = [UIButton buttonWithType:UIButtonTypeSystem];
-        emoji.frame = CGRectMake(frame.size.width - 88, 12, 34, 32);
-        [emoji setTitle:@"😀" forState:UIControlStateNormal];
-        emoji.titleLabel.font = [UIFont systemFontOfSize:18];
-        emoji.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-        [emoji addTarget:self action:@selector(emojiTapped) forControlEvents:UIControlEventTouchUpInside];
-        [bar addSubview:emoji];
 
         UIButton *send = [UIButton buttonWithType:UIButtonTypeSystem];
         send.frame = CGRectMake(frame.size.width - 52, 12, 40, 32);
@@ -26281,9 +26276,13 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     return self;
 }
 
+- (void)collapseTapped {
+    if (self.onCollapse) { self.onCollapse(); }
+}
+
 - (void)pullFromServer {
     __weak typeof(self) weakSelf = self;
-    [LGAPI get:@"/messages?gid=14514&limit=50" completion:^(NSDictionary *json, NSError *error) {
+    [LGAPI get:@"/history?gid=14514&limit=400" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_ || error || ![json isKindOfClass:[NSDictionary class]]) { return; }
         NSArray *list = [json[@"messages"] isKindOfClass:[NSArray class]] ? json[@"messages"] : nil;
@@ -26292,10 +26291,6 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
         [[LGChatStore shared] save];
         dispatch_async(dispatch_get_main_queue(), ^{ [self_ reloadFromStore]; });
     }];
-}
-
-- (void)collapseTapped {
-    if (self.onCollapse) { self.onCollapse(); }
 }
 
 - (void)reloadFromStore {
@@ -26377,35 +26372,15 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     [self sendTapped];
+    [textField resignFirstResponder];
     return YES;
-}
-
-- (void)emojiTapped {
-    NSArray *list = @[@"😀", @"😂", @"👍", @"❤️", @"🎉", @"🥳", @"🔥", @"👏"];
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"表情" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSString *e in list) {
-        [sheet addAction:[UIAlertAction actionWithTitle:e style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            self.input.text = [NSString stringWithFormat:@"%@%@", self.input.text ?: @"", e];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    UIViewController *host = self.lgHostViewController;
-    if (host) { [host presentViewController:sheet animated:YES completion:nil]; }
-}
-
-- (UIViewController *)lgHostViewController {
-    UIResponder *r = self;
-    while (r) {
-        if ([r isKindOfClass:[UIViewController class]]) { return (UIViewController *)r; }
-        r = r.nextResponder;
-    }
-    return nil;
 }
 
 - (void)sendTapped {
     NSString *text = [self.input.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (!text.length) { return; }
     self.input.text = @"";
+    [self.input resignFirstResponder];
     NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
     NSMutableDictionary *local = [@{
         @"id": [NSString stringWithFormat:@"tmp-%lld", (long long)(now * 1000)],
@@ -26612,7 +26587,7 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     _titleLabel.frame = CGRectMake(0, 22, w, 24);
     _sendBtn.frame = CGRectMake(w - 108, 16, 92, 32);
     _chatBtn.frame = CGRectMake(w - 108 - 134, 16, 126, 32);
-    if (_panelOpen) { _panel.frame = CGRectMake(0, h * 0.44, w, h * 0.56); }
+    if (_panelOpen) { _panel.frame = CGRectMake(w - w * 0.44, 0, w * 0.44, h); }
 
     CGFloat boxW = MIN(104, (w - 140) / 4.0);
     CGFloat boxH = 84;
@@ -26751,8 +26726,9 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
 
 - (void)showChatPanel {
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    CGFloat panelW = w * 0.44;
     if (!_panel) {
-        _panel = [[LGNyChatPanel alloc] initWithFrame:CGRectMake(0, h, w, h * 0.56)];
+        _panel = [[LGNyChatPanel alloc] initWithFrame:CGRectMake(w, 0, panelW, h)];
         __weak typeof(self) weakSelf = self;
         _panel.onCollapse = ^{ [weakSelf hideChatPanel]; };
         [self.view addSubview:_panel];
@@ -26761,10 +26737,10 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     [self.view bringSubviewToFront:_panel];
     [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.92 initialSpringVelocity:0.4
                         options:UIViewAnimationOptionCurveEaseOut animations:^{
-        self->_panel.frame = CGRectMake(0, h * 0.44, w, h * 0.56);
+        self->_panel.frame = CGRectMake(w - panelW, 0, panelW, h);
         for (UIView *v in [self timerContentViews]) {
-            v.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.62, 0.62),
-                                                  CGAffineTransformMakeTranslation(0, -h * 0.20 / 0.62));
+            v.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.72, 0.72),
+                                                  CGAffineTransformMakeTranslation(-w * 0.14, 0));
         }
     } completion:nil];
 }
@@ -26773,8 +26749,9 @@ static UITextField *LGAuthFieldMake(CGRect frame, NSString *hint, BOOL secure) {
     if (!_panel) { return; }
     _panelOpen = NO;
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    CGFloat panelW = w * 0.44;
     [UIView animateWithDuration:0.28 animations:^{
-        self->_panel.frame = CGRectMake(0, h, w, h * 0.56);
+        self->_panel.frame = CGRectMake(w, 0, panelW, h);
         for (UIView *v in [self timerContentViews]) { v.transform = CGAffineTransformIdentity; }
     } completion:^(BOOL finished) {
         [self->_panel removeFromSuperview];
