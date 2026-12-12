@@ -554,6 +554,26 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         self.posts[i] = post;
         [self.table reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:i inSection:0]]
                           withRowAnimation:UITableViewRowAnimationNone];
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            for (UITableViewCell *cell in self_.table.visibleCells) {
+                for (UIView *view in cell.contentView.subviews) {
+                    if (![view isKindOfClass:[UIButton class]] || view.tag != pid) { continue; }
+                    UIButton *button = (UIButton *)view;
+                    if (button.currentImage == nil) { continue; }
+                    [UIView animateWithDuration:0.1 animations:^{
+                        button.transform = CGAffineTransformMakeScale(1.18, 1.18);
+                    } completion:^(BOOL finished) {
+                        [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.5 initialSpringVelocity:0.8
+                                            options:UIViewAnimationOptionCurveEaseOut animations:^{
+                            button.transform = CGAffineTransformIdentity;
+                        } completion:nil];
+                    }];
+                }
+            }
+        });
         return;
     }
 }
@@ -1243,12 +1263,17 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     NSInteger coinCount = [self.post[@"coinCount"] integerValue];
     NSInteger myCoins = [self.post[@"myCoins"] integerValue];
     UIButton *coin = [UIButton buttonWithType:UIButtonTypeSystem];
-    coin.frame = CGRectMake(68, y + 4, 56, 32);
+    coin.frame = CGRectMake(66, y + 4, 64, 32);
     coin.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    [coin setImage:[UIImage systemImageNamed:@"bitcoinsign.circle"] forState:UIControlStateNormal];
+    UIColor *coinGold = [UIColor colorWithRed:0.92 green:0.66 blue:0.20 alpha:1];
+    [coin setImage:[UIImage systemImageNamed:(myCoins > 0 ? @"bitcoinsign.circle.fill" : @"bitcoinsign.circle")] forState:UIControlStateNormal];
     [coin setTitle:[NSString stringWithFormat:@" %ld", (long)coinCount] forState:UIControlStateNormal];
-    [coin setTitleColor:(myCoins > 0 ? M3Primary() : M3Variant()) forState:UIControlStateNormal];
-    coin.tintColor = myCoins > 0 ? M3Primary() : M3Variant();
+    [coin setTitleColor:(myCoins > 0 ? coinGold : M3Variant()) forState:UIControlStateNormal];
+    coin.tintColor = myCoins > 0 ? coinGold : M3Variant();
+    coin.backgroundColor = [coinGold colorWithAlphaComponent:(myCoins > 0 ? 0.22 : 0.12)];
+    coin.layer.cornerRadius = 16;
+    coin.layer.cornerCurve = kCACornerCurveContinuous;
+    coin.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
     [coin addTarget:self action:@selector(postCoinTapped) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:coin];
     UIButton *replyCount = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -1285,7 +1310,21 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
             if (json[@"coinCount"] != nil) { post[@"coinCount"] = json[@"coinCount"]; }
             if (json[@"myCoins"] != nil) { post[@"myCoins"] = json[@"myCoins"]; }
             self_.post = post;
+            LGKawaiiSound(@"kw_coin");
             [self_.table reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                for (UIView *view in self_.view.subviews) {
+                    if (![view isKindOfClass:[UIButton class]] || view.tag != pid) { continue; }
+                    [UIView animateWithDuration:0.12 animations:^{
+                        view.transform = CGAffineTransformMakeScale(1.2, 1.2);
+                    } completion:^(BOOL finished) {
+                        [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.5 initialSpringVelocity:0.8
+                                            options:UIViewAnimationOptionCurveEaseOut animations:^{
+                            view.transform = CGAffineTransformIdentity;
+                        } completion:nil];
+                    }];
+                }
+            });
         });
     }];
 }

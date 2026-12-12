@@ -65,6 +65,10 @@ static UIColor *LGGoldDeep(void) { return [UIColor colorWithRed:0.85 green:0.58 
     badge.layer.cornerRadius = 22;
     UILabel *glyph = (UILabel *)[badge viewWithTag:9103];
     glyph.frame = badge.bounds;
+    UIView *face = [badge viewWithTag:9105];
+    face.frame = badge.bounds;
+    UIView *peek = [self.card viewWithTag:9106];
+    peek.frame = CGRectMake(cardW - 74, 8, 46, 30);
 
     UILabel *title = (UILabel *)[self.card viewWithTag:9104];
     title.frame = CGRectMake(side + 56, y + 3, contentW - 56, 22);
@@ -123,6 +127,26 @@ static UIColor *LGGoldDeep(void) { return [UIColor colorWithRed:0.85 green:0.58 
     glyph.tag = 9103;
     glyph.textAlignment = NSTextAlignmentCenter;
     [badge addSubview:glyph];
+    if (LGKawaiiOn()) {
+        UIImage *face = LGKawaiiImage(@"kw_btn_usagi.png");
+        if (face) {
+            badge.backgroundColor = [UIColor whiteColor];
+            glyph.hidden = YES;
+            UIImageView *iv = [[UIImageView alloc] initWithImage:face];
+            iv.frame = badge.bounds;
+            iv.contentMode = UIViewContentModeScaleAspectFill;
+            iv.layer.cornerRadius = 22;
+            iv.clipsToBounds = YES;
+            iv.tag = 9105;
+            [badge addSubview:iv];
+        }
+        UIView *peek = LGKawaiiPeekView(@"kw_peek_usagi.png", 46);
+        if (peek) {
+            peek.frame = CGRectMake(self.view.bounds.size.width - 74, 8, 46, 30);
+            peek.tag = 9106;
+            [self.card addSubview:peek];
+        }
+    }
 
     UILabel *title = LBL(CGRectZero, @"给这个帖子投币", 17, UIFontWeightSemibold, M3OnSurface());
     title.tag = 9104;
@@ -147,6 +171,13 @@ static UIColor *LGGoldDeep(void) { return [UIColor colorWithRed:0.85 green:0.58 
     self.confirm.layer.shadowRadius = 12;
     self.confirm.layer.shadowOffset = CGSizeMake(0, 6);
     [self.confirm addTarget:self action:@selector(confirmTapped) forControlEvents:UIControlEventTouchUpInside];
+    if (LGKawaiiOn()) {
+        self.confirm.backgroundColor = LGKawaiiColor(3);
+        self.confirm.layer.borderWidth = 2;
+        self.confirm.layer.borderColor = [UIColor whiteColor].CGColor;
+        self.confirm.layer.shadowColor = [UIColor colorWithRed:0.71 green:0.55 blue:0.55 alpha:1].CGColor;
+        self.confirm.layer.shadowOpacity = 0.22;
+    }
     [self.card addSubview:self.confirm];
 
     UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -212,6 +243,7 @@ static UIColor *LGGoldDeep(void) { return [UIColor colorWithRed:0.85 green:0.58 
     NSInteger count = sender.tag - 9200;
     if (count != 1 && count != 2) { return; }
     self.picked = count;
+    LGKawaiiSound(@"kw_click");
     [self restyleChip:self.oneChip selected:(count == 1)];
     [self restyleChip:self.twoChip selected:(count == 2)];
     [self updateConfirmTitle];
@@ -224,6 +256,15 @@ static UIColor *LGGoldDeep(void) { return [UIColor colorWithRed:0.85 green:0.58 
 
 - (void)confirmTapped {
     NSInteger count = self.picked;
+    LGKawaiiSound(@"kw_coin");
+    [UIView animateWithDuration:0.12 animations:^{
+        self.confirm.transform = CGAffineTransformMakeScale(0.94, 0.94);
+    } completion:^(BOOL finished) {
+        [UIView animateWithDuration:0.22 delay:0 usingSpringWithDamping:0.6 initialSpringVelocity:0.6
+                            options:UIViewAnimationOptionCurveEaseOut animations:^{
+            self.confirm.transform = CGAffineTransformIdentity;
+        } completion:nil];
+    }];
     if (self.onPick) { self.onPick(count); }
     [self dismissSheet];
 }

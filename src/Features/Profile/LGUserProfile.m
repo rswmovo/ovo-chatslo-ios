@@ -476,6 +476,8 @@ void LGNormalizeVideoForUpload(NSURL *url, void (^done)(NSData *data, NSString *
 
 NSString *LGUploadLastError(void) { return gLastUploadError ?: @""; }
 
+static NSString *LGUploadResultURL(id json);
+
 void LGUploadFileProgress(NSData *data, NSString *filename, NSString *mime,
                                  void (^progress)(double value), void (^done)(NSString *url)) {
     if (!data.length) { if (done) { done(@""); } return; }
@@ -500,7 +502,8 @@ void LGUploadFileProgress(NSData *data, NSString *filename, NSString *mime,
     NSURLSessionUploadTask *task = [session uploadTaskWithRequest:request fromData:body
         completionHandler:^(NSData *responseData, NSURLResponse *response, NSError *error) {
             id json = responseData.length ? [NSJSONSerialization JSONObjectWithData:responseData options:0 error:nil] : nil;
-            NSString *url = [json isKindOfClass:[NSDictionary class]] ? STR(json[@"url"]) : @"";
+            NSString *url = LGUploadResultURL(json);
+            if (url.length && ![url hasPrefix:@"http"]) { url = AbsoluteURL(url); }
             NSHTTPURLResponse *http = [response isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *)response : nil;
             NSString *errorText = @"";
             if (!url.length) {
@@ -545,7 +548,8 @@ void LGUploadFile(NSData *data, NSString *filename, NSString *mime, void (^done)
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
         completionHandler:^(NSData *responseData, NSURLResponse *response, NSError *error) {
             id json = responseData.length ? [NSJSONSerialization JSONObjectWithData:responseData options:0 error:nil] : nil;
-            NSString *url = [json isKindOfClass:[NSDictionary class]] ? STR(json[@"url"]) : @"";
+            NSString *url = LGUploadResultURL(json);
+            if (url.length && ![url hasPrefix:@"http"]) { url = AbsoluteURL(url); }
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!url.length) {
                     LGToast(error ? error.localizedDescription : @"上传失败，换一张图再试");
@@ -622,8 +626,9 @@ NSNumber *LGFollowOverride(NSInteger uid) {
 
 void LGUploadImage(UIImage *image, void (^done)(NSString *url)) {
     if (!image) { return; }
-    UIImage *scaled = LGDownscaleImage(image, 1600);
-    NSData *data = UIImageJPEGRepresentation(scaled, 0.78);
+    NSData *data = UIImageJPEGRepresentation(LGDownscaleImage(image, 1600), 0.78);
+    LGUploadFile(data, @"photo.jpg", @"image/jpeg", done);
+    return;
     NSString *boundary = @"----LGBoundaryLuma";
     NSMutableData *body = [NSMutableData data];
     [body appendData:[[NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
@@ -680,7 +685,10 @@ didCompleteWithError:(NSError *)error {
 
 void LGUploadImageProgress(UIImage *image, void (^progress)(double), void (^done)(NSString *url)) {
     if (!image) { return; }
-    NSData *data = UIImageJPEGRepresentation(image, 0.85);
+    NSData *data = UIImageJPEGRepresentation(LGDownscaleImage(image, 1600), 0.85);
+    /* 服务端走的是裸二进制 + X-File-Name，multipart 会被拒；和视频共用同一条通道 */
+    LGUploadFileProgress(data, @"photo.jpg", @"image/jpeg", progress, done);
+    return;
     NSString *boundary = @"----LGBoundaryLuma";
     NSMutableData *body = [NSMutableData data];
     [body appendData:[[NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];

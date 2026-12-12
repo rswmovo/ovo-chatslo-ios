@@ -288,12 +288,18 @@ BOOL LGForumFavToggle(NSDictionary *post) {
     [self.likeButton addTarget:target action:@selector(forumLikeTapped:) forControlEvents:UIControlEventTouchUpInside];
 
     NSInteger coinCount = [post[@"coinCount"] integerValue];
+    BOOL tipped = [post[@"myCoins"] integerValue] > 0;
+    UIColor *gold = [UIColor colorWithRed:0.92 green:0.66 blue:0.20 alpha:1];
     self.coinButton.hidden = NO;
-    self.coinButton.frame = CGRectMake(68, y + 4, 56, 30);
-    [self.coinButton setImage:[UIImage systemImageNamed:@"bitcoinsign.circle"] forState:UIControlStateNormal];
+    self.coinButton.frame = CGRectMake(66, y + 4, 64, 30);
+    [self.coinButton setImage:[UIImage systemImageNamed:(tipped ? @"bitcoinsign.circle.fill" : @"bitcoinsign.circle")] forState:UIControlStateNormal];
     [self.coinButton setTitle:[NSString stringWithFormat:@" %ld", (long)coinCount] forState:UIControlStateNormal];
-    [self.coinButton setTitleColor:([post[@"myCoins"] integerValue] > 0 ? M3Primary() : M3Variant()) forState:UIControlStateNormal];
-    self.coinButton.tintColor = ([post[@"myCoins"] integerValue] > 0 ? M3Primary() : M3Variant());
+    [self.coinButton setTitleColor:(tipped ? gold : M3Variant()) forState:UIControlStateNormal];
+    self.coinButton.tintColor = tipped ? gold : M3Variant();
+    self.coinButton.backgroundColor = [gold colorWithAlphaComponent:(tipped ? 0.22 : 0.12)];
+    self.coinButton.layer.cornerRadius = 15;
+    self.coinButton.layer.cornerCurve = kCACornerCurveContinuous;
+    self.coinButton.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
     self.coinButton.tag = [post[@"id"] integerValue];
     [self.coinButton removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
     [self.coinButton addTarget:target action:@selector(forumCoinTapped:) forControlEvents:UIControlEventTouchUpInside];
