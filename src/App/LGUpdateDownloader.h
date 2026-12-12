@@ -10,4 +10,8 @@
 @property (nonatomic, strong) UILabel *progressLabel;
 @property (nonatomic, copy) NSString *fileName;
 @property (nonatomic, strong) NSURL *savedURL;
+@property (nonatomic, assign) int64_t expectedBytes;
+@property (nonatomic, assign) NSUInteger retryCount;
+@property (nonatomic, copy) NSString *retryURLString;
+@property (nonatomic, assign) UIBackgroundTaskIdentifier bgTask;
 @end

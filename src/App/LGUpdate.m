@@ -20,6 +20,24 @@ BOOL LGVersionNewer(NSString *remote, NSString *local) {
     return NO;
 }
 
+/** 检查下载下来的安装包：大小、ZIP 文件头。返回 nil 表示没问题，否则返回原因 */
+NSString *LGCheckDownloadedPackage(NSString *path, int64_t expectedBytes) {
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
+    long long size = [attrs[NSFileSize] longLongValue];
+    if (size <= 0) { return @"文件是空的"; }
+    if (expectedBytes > 0 && size != expectedBytes) {
+        return [NSString stringWithFormat:@"只下到 %.0f KB / 共 %.0f KB", size / 1024.0, expectedBytes / 1024.0];
+    }
+    NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:path];
+    NSData *head = [fh readDataOfLength:4];
+    [fh closeFile];
+    const unsigned char *b = head.bytes;
+    if (head.length < 4 || b[0] != 'P' || b[1] != 'K' || b[2] != 3 || b[3] != 4) {
+        return @"不是有效的安装包";
+    }
+    return nil;
+}
+
 UIViewController *LGUpdateTopController(void) {
     UIWindow *window = nil;
     for (UIWindow *w in [UIApplication sharedApplication].windows) {
@@ -85,6 +103,7 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
 }
 
 - (void)startURL:(NSString *)urlString title:(NSString *)title {
+    self.retryURLString = urlString;
     if (!urlString.length) { LGToast(@"下载地址无效"); return; }
     UIViewController *top = LGUpdateTopController();
     if (!top) { return; }
@@ -137,6 +156,14 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
     config.timeoutIntervalForRequest = 60;
     self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:[NSOperationQueue mainQueue]];
     self.task = [self.session downloadTaskWithURL:[NSURL URLWithString:urlString]];
+    self.expectedBytes = 0;
+    /* 切到别的 App 签名时，别让系统把下载挂起，半截文件就是这里来的 */
+    self.bgTask = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
+        if (self.bgTask != 0 && self.bgTask != UIBackgroundTaskInvalid) {
+            [[UIApplication sharedApplication] endBackgroundTask:self.bgTask];
+            self.bgTask = UIBackgroundTaskInvalid;
+        }
+    }];
     [self.task resume];
 }
 
@@ -150,11 +177,16 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
     self.overlay = nil;
     self.session = nil;
     self.task = nil;
+    if (self.bgTask != 0 && self.bgTask != UIBackgroundTaskInvalid) {
+        [[UIApplication sharedApplication] endBackgroundTask:self.bgTask];
+        self.bgTask = UIBackgroundTaskInvalid;
+    }
 }
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
       didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
 totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
+    self.expectedBytes = totalBytesExpectedToWrite;
     if (totalBytesExpectedToWrite <= 0) { return; }
     CGFloat p = (CGFloat)totalBytesWritten / (CGFloat)totalBytesExpectedToWrite;
     self.bar.progress = p;
@@ -171,6 +203,25 @@ didFinishDownloadingToURL:(NSURL *)location {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self dismissUI];
             LGToast(@"保存失败，请重试");
+        });
+        return;
+    }
+    NSString *why = LGCheckDownloadedPackage(dest, self.expectedBytes);
+    if (why.length) {
+        [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+        NSString *url = self.fileName.length ? self.retryURLString : nil;
+        if (url.length && self.retryCount < 1) {
+            self.retryCount += 1;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self dismissUI];
+                LGToast([NSString stringWithFormat:@"下载不完整（%@），已重试", why]);
+                [self startURL:url title:self.fileName];
+            });
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self dismissUI];
+            LGToast([NSString stringWithFormat:@"下载不完整：%@。请重试，或用浏览器下载", why]);
         });
         return;
     }
