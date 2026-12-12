@@ -164,6 +164,11 @@ BOOL LGForumFavToggle(NSDictionary *post) {
     self.likeButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     self.likeButton.tintColor = M3Variant();
     [self.card addSubview:self.likeButton];
+    self.coinButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.coinButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    self.coinButton.tintColor = M3Variant();
+    self.coinButton.hidden = YES;
+    [self.card addSubview:self.coinButton];
     self.replyButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.replyButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     self.replyButton.tintColor = M3Variant();
@@ -266,7 +271,7 @@ BOOL LGForumFavToggle(NSDictionary *post) {
 
     BOOL liked = [post[@"liked"] boolValue];
     NSInteger likeCount = [post[@"likeCount"] integerValue];
-    self.likeButton.frame = CGRectMake(10, y + 4, 96, 30);
+    self.likeButton.frame = CGRectMake(8, y + 4, 56, 30);
     [self.likeButton setImage:[UIImage systemImageNamed:(liked ? @"heart.fill" : @"heart")] forState:UIControlStateNormal];
     [self.likeButton setTitle:[NSString stringWithFormat:@" %ld", (long)likeCount] forState:UIControlStateNormal];
     [self.likeButton setTitleColor:(liked ? M3Primary() : M3Variant()) forState:UIControlStateNormal];
@@ -275,8 +280,19 @@ BOOL LGForumFavToggle(NSDictionary *post) {
     [self.likeButton removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
     [self.likeButton addTarget:target action:@selector(forumLikeTapped:) forControlEvents:UIControlEventTouchUpInside];
 
+    NSInteger coinCount = [post[@"coinCount"] integerValue];
+    self.coinButton.hidden = (coinCount <= 0 && [post[@"myCoins"] integerValue] <= 0);
+    self.coinButton.frame = CGRectMake(68, y + 4, 56, 30);
+    [self.coinButton setImage:[UIImage systemImageNamed:@"bitcoinsign.circle"] forState:UIControlStateNormal];
+    [self.coinButton setTitle:[NSString stringWithFormat:@" %ld", (long)coinCount] forState:UIControlStateNormal];
+    [self.coinButton setTitleColor:([post[@"myCoins"] integerValue] > 0 ? M3Primary() : M3Variant()) forState:UIControlStateNormal];
+    self.coinButton.tintColor = ([post[@"myCoins"] integerValue] > 0 ? M3Primary() : M3Variant());
+    self.coinButton.tag = [post[@"id"] integerValue];
+    [self.coinButton removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
+    [self.coinButton addTarget:target action:@selector(forumCoinTapped:) forControlEvents:UIControlEventTouchUpInside];
+
     NSInteger replyCount = [post[@"replyCount"] integerValue];
-    self.replyButton.frame = CGRectMake(104, y + 4, 110, 30);
+    self.replyButton.frame = CGRectMake(128, y + 4, 58, 30);
     [self.replyButton setImage:[UIImage systemImageNamed:@"bubble.left"] forState:UIControlStateNormal];
     [self.replyButton setTitle:[NSString stringWithFormat:@" %ld", (long)replyCount] forState:UIControlStateNormal];
     self.replyButton.tag = [post[@"id"] integerValue];
@@ -284,7 +300,7 @@ BOOL LGForumFavToggle(NSDictionary *post) {
     [self.replyButton addTarget:target action:@selector(forumReplyTapped:) forControlEvents:UIControlEventTouchUpInside];
 
     BOOL faved = LGForumFavHas([post[@"id"] integerValue]);
-    self.favButton.frame = CGRectMake(inner - 62, y + 4, 70, 30);
+    self.favButton.frame = CGRectMake(inner - 70, y + 4, 70, 30);
     [self.favButton setImage:[UIImage systemImageNamed:(faved ? @"bookmark.fill" : @"bookmark")] forState:UIControlStateNormal];
     [self.favButton setTitle:(faved ? @" 已收藏" : @" 收藏") forState:UIControlStateNormal];
     [self.favButton setTitleColor:(faved ? M3Primary() : M3Variant()) forState:UIControlStateNormal];

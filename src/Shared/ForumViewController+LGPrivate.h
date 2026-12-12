@@ -10,9 +10,13 @@
 - (void)favEntryTapped;
 - (void)forumBackTapped;
 - (void)forumExpandTapped:(UIButton *)sender;
+- (void)forumCoinTapped:(UIButton *)sender;
 - (void)forumFavTapped:(UIButton *)sender;
 - (void)forumLikeTapped:(UIButton *)sender;
 - (void)forumReplyTapped:(UIButton *)sender;
+- (void)askCoinForPid:(NSInteger)pid;
+- (void)applyCoinResult:(NSDictionary *)json pid:(NSInteger)pid;
+- (void)sendCoinForPid:(NSInteger)pid count:(NSInteger)count;
 - (void)loadPage:(NSInteger)page;
 - (void)openDetail:(NSDictionary *)post;
 - (void)prefetchReplies:(NSArray *)list;

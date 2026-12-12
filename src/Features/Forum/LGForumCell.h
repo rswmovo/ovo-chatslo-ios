@@ -16,6 +16,7 @@
 @property (nonatomic, strong) UIView *videoBox;
 @property (nonatomic, strong) UILabel *videoLabel;
 @property (nonatomic, strong) UIButton *likeButton;
+@property (nonatomic, strong) UIButton *coinButton;
 @property (nonatomic, strong) UIButton *replyButton;
 @property (nonatomic, strong) UIButton *favButton;
 + (CGFloat)heightForPost:(NSDictionary *)post width:(CGFloat)width expanded:(BOOL)expanded;

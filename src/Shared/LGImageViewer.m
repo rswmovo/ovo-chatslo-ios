@@ -508,10 +508,53 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     [LGAPI post:@"/forum_like" body:@{@"pid": @(pid)} completion:^(NSDictionary *json, NSError *error) { }];
 }
 
+- (void)forumCoinTapped:(UIButton *)sender { [self askCoinForPid:sender.tag]; }
+
+- (void)askCoinForPid:(NSInteger)pid {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"投币"
+                                                                   message:@"单次最多投 2 颗"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSNumber *n in @[@1, @2]) {
+        NSString *title = [NSString stringWithFormat:@"投 %@ 颗", n];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [weakSelf sendCoinForPid:pid count:[n integerValue]];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)sendCoinForPid:(NSInteger)pid count:(NSInteger)count {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI post:@"/forum_coin" body:@{@"pid": @(pid), @"count": @(count)} completion:^(NSDictionary *json, NSError *error) {
+        NSLog(@"forum_coin %@ %@", @(pid), json ?: error);
+        if (error || [json[@"ok"] isEqual:@NO]) { return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            [self_ applyCoinResult:json pid:pid];
+        });
+    }];
+}
+
 - (void)forumReplyTapped:(UIButton *)sender {
     NSInteger pid = sender.tag;
     for (NSDictionary *post in self.posts) {
         if ([post[@"id"] integerValue] == pid) { [self openDetail:post]; return; }
+    }
+}
+
+- (void)applyCoinResult:(NSDictionary *)json pid:(NSInteger)pid {
+    for (NSInteger i = 0; i < (NSInteger)self.posts.count; i++) {
+        if ([self.posts[i][@"id"] integerValue] != pid) { continue; }
+        NSMutableDictionary *post = [self.posts[i] mutableCopy];
+        if (json[@"coinCount"] != nil) { post[@"coinCount"] = json[@"coinCount"]; }
+        if (json[@"myCoins"] != nil) { post[@"myCoins"] = json[@"myCoins"]; }
+        self.posts[i] = post;
+        [self.table reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:i inSection:0]]
+                          withRowAnimation:UITableViewRowAnimationNone];
+        return;
     }
 }
 
@@ -1183,7 +1226,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 
     BOOL liked = [self.post[@"liked"] boolValue];
     UIButton *like = [UIButton buttonWithType:UIButtonTypeSystem];
-    like.frame = CGRectMake(8, y + 4, 96, 32);
+    like.frame = CGRectMake(8, y + 4, 56, 32);
     like.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     [like setImage:[UIImage systemImageNamed:(liked ? @"heart.fill" : @"heart")] forState:UIControlStateNormal];
     [like setTitle:[NSString stringWithFormat:@" %@", STR(self.post[@"likeCount"])] forState:UIControlStateNormal];
@@ -1191,14 +1234,59 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     like.tintColor = liked ? M3Primary() : M3Variant();
     [like addTarget:self action:@selector(postLikeTapped) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:like];
+    NSInteger coinCount = [self.post[@"coinCount"] integerValue];
+    NSInteger myCoins = [self.post[@"myCoins"] integerValue];
+    UIButton *coin = [UIButton buttonWithType:UIButtonTypeSystem];
+    coin.frame = CGRectMake(68, y + 4, 56, 32);
+    coin.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    [coin setImage:[UIImage systemImageNamed:@"bitcoinsign.circle"] forState:UIControlStateNormal];
+    [coin setTitle:[NSString stringWithFormat:@" %ld", (long)coinCount] forState:UIControlStateNormal];
+    [coin setTitleColor:(myCoins > 0 ? M3Primary() : M3Variant()) forState:UIControlStateNormal];
+    coin.tintColor = myCoins > 0 ? M3Primary() : M3Variant();
+    [coin addTarget:self action:@selector(postCoinTapped) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:coin];
     UIButton *replyCount = [UIButton buttonWithType:UIButtonTypeSystem];
-    replyCount.frame = CGRectMake(104, y + 4, 110, 32);
+    replyCount.frame = CGRectMake(128, y + 4, 58, 32);
     replyCount.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     [replyCount setImage:[UIImage systemImageNamed:@"bubble.left"] forState:UIControlStateNormal];
     [replyCount setTitle:[NSString stringWithFormat:@" %@", STR(self.post[@"replyCount"])] forState:UIControlStateNormal];
     [replyCount setTitleColor:M3Variant() forState:UIControlStateNormal];
     replyCount.tintColor = M3Variant();
     [card addSubview:replyCount];
+}
+
+- (void)postCoinTapped {
+    NSInteger pid = [self.post[@"id"] integerValue];
+    if (pid <= 0) { return; }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"投币"
+                                                                   message:@"单次最多投 2 颗"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSNumber *n in @[@1, @2]) {
+        NSString *title = [NSString stringWithFormat:@"投 %@ 颗", n];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [weakSelf coinSendPid:pid count:[n integerValue]];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)coinSendPid:(NSInteger)pid count:(NSInteger)count {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI post:@"/forum_coin" body:@{@"pid": @(pid), @"count": @(count)} completion:^(NSDictionary *json, NSError *error) {
+        NSLog(@"forum_coin %@ %@", @(pid), json ?: error);
+        if (error || [json[@"ok"] isEqual:@NO]) { return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            NSMutableDictionary *post = [self_.post mutableCopy];
+            if (json[@"coinCount"] != nil) { post[@"coinCount"] = json[@"coinCount"]; }
+            if (json[@"myCoins"] != nil) { post[@"myCoins"] = json[@"myCoins"]; }
+            self_.post = post;
+            [self_.table reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+        });
+    }];
 }
 
 - (void)forumVideoTapped:(id)sender {

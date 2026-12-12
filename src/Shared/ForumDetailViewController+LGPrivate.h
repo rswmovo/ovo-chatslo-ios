@@ -30,6 +30,8 @@
 - (void)pinReplyTapped:(UIButton *)sender;
 - (void)playReplyVoice:(UIButton *)sender;
 - (void)playReplyVoiceView:(UITapGestureRecognizer *)tap;
+- (void)postCoinTapped;
+- (void)coinSendPid:(NSInteger)pid count:(NSInteger)count;
 - (void)postLikeTapped;
 - (void)previewTapped:(UITapGestureRecognizer *)tap;
 - (void)rebuildRows;
