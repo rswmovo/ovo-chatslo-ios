@@ -11964,6 +11964,188 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 
 @end
 
+
+#pragma mark - 转发（自绘，不用系统弹窗）
+
+@interface LGForwardViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+@property (nonatomic, copy) NSString *text;
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) NSArray *friends;
+@property (nonatomic, copy) NSString *keyword;
+@property (nonatomic, strong) UITextField *search;
+@property (nonatomic, strong) UIButton *sendButton;
+@property (nonatomic, strong) NSMutableArray *picked;
+@property (nonatomic, copy) void (^onDone)(BOOL ok);
+@end
+
+@implementation LGForwardViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    CGFloat w = self.view.bounds.size.width;
+
+    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 96)];
+    bar.backgroundColor = M3Surface();
+    [self.view addSubview:bar];
+
+    UIButton *cancel = BTN(CGRectMake(8, 50, 58, 36), @"取消", self, @selector(closeTapped));
+    cancel.backgroundColor = [UIColor clearColor];
+    cancel.layer.cornerRadius = 0;
+    [cancel setTitleColor:M3Primary() forState:UIControlStateNormal];
+    cancel.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    [bar addSubview:cancel];
+
+    UILabel *title = LBL(CGRectMake(80, 54, w - 160, 28), @"转发给", 17, UIFontWeightSemibold, M3OnSurface());
+    title.textAlignment = NSTextAlignmentCenter;
+    [bar addSubview:title];
+
+    self.search = FIELD(CGRectMake(16, 100, w - 32, 40), @"搜索好友", NO);
+    self.search.delegate = self;
+    [self.search addTarget:self action:@selector(searchChanged) forControlEvents:UIControlEventEditingChanged];
+    [self.view addSubview:self.search];
+
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 152, w, self.view.bounds.size.height - 152 - 96)
+                                              style:UITableViewStylePlain];
+    self.table.backgroundColor = [UIColor clearColor];
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.rowHeight = 64;
+    [self.view addSubview:self.table];
+
+    self.sendButton = FILLED(CGRectMake(16, self.view.bounds.size.height - 74, w - 32, 48), @"发送", self, @selector(sendTapped));
+    self.sendButton.alpha = 0.45;
+    self.sendButton.enabled = NO;
+    [self.view addSubview:self.sendButton];
+
+    self.picked = [NSMutableArray array];
+    self.friends = @[];
+    [self loadFriends];
+}
+
+- (void)closeTapped { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)loadFriends {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        NSArray *list = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
+        self_.friends = list;
+        [self_.table reloadData];
+    }];
+}
+
+- (void)searchChanged {
+    self.keyword = [self.search.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    [self.table reloadData];
+}
+
+- (NSArray *)shownFriends {
+    if (!self.keyword.length) { return self.friends; }
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *u in self.friends) {
+        NSString *name = LGRemarkGet([u[@"id"] integerValue]) ?: STR(u[@"name"]);
+        if ([name rangeOfString:self.keyword options:NSCaseInsensitiveSearch].location != NSNotFound) { [out addObject:u]; }
+    }
+    return out;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return [self shownFriends].count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    static NSString *cid = @"fwd";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cid];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:cid];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        UIImageView *av = [[UIImageView alloc] initWithFrame:CGRectMake(16, 12, 42, 42)];
+        av.tag = 9101;
+        av.layer.cornerRadius = 21;
+        av.layer.cornerCurve = kCACornerCurveContinuous;
+        av.clipsToBounds = YES;
+        av.contentMode = UIViewContentModeScaleAspectFill;
+        av.backgroundColor = M3PrimaryContainer();
+        [cell.contentView addSubview:av];
+        UILabel *nm = LBL(CGRectMake(70, 0, tableView.bounds.size.width - 140, 64), @"", 15, UIFontWeightMedium, M3OnSurface());
+        nm.tag = 9102;
+        [cell.contentView addSubview:nm];
+        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(tableView.bounds.size.width - 44, 20, 24, 24)];
+        dot.tag = 9103;
+        dot.layer.cornerRadius = 12;
+        dot.layer.borderWidth = 1.2;
+        dot.layer.borderColor = [M3Variant() colorWithAlphaComponent:0.5].CGColor;
+        [cell.contentView addSubview:dot];
+        UILabel *tick = LBL(dot.bounds, @"✓", 13, UIFontWeightBold, [UIColor whiteColor]);
+        tick.tag = 9104;
+        tick.textAlignment = NSTextAlignmentCenter;
+        tick.hidden = YES;
+        [dot addSubview:tick];
+    }
+    NSDictionary *u = [self shownFriends][indexPath.row];
+    NSInteger uid = [u[@"id"] integerValue];
+    NSString *name = LGRemarkGet(uid) ?: STR(u[@"name"]);
+    if (!name.length) { name = [NSString stringWithFormat:@"UID %ld", (long)uid]; }
+    UILabel *nm = (UILabel *)[cell.contentView viewWithTag:9102];
+    nm.text = name;
+    UIImageView *av = (UIImageView *)[cell.contentView viewWithTag:9101];
+    av.image = nil;
+    UILabel *tick = (UILabel *)[cell.contentView viewWithTag:9104];
+    UIView *dot = [cell.contentView viewWithTag:9103];
+    BOOL on = [self.picked containsObject:@(uid)];
+    dot.backgroundColor = on ? M3Primary() : [UIColor clearColor];
+    dot.layer.borderColor = on ? M3Primary().CGColor : [M3Variant() colorWithAlphaComponent:0.5].CGColor;
+    tick.hidden = !on;
+    NSString *avatar = AbsoluteURL(STR(u[@"avatar"]));
+    if (avatar.length) {
+        [LGMedia imageFor:avatar completion:^(UIImage *image) {
+            if (image) { av.image = image; }
+        }];
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *u = [self shownFriends][indexPath.row];
+    NSNumber *uid = @([u[@"id"] integerValue]);
+    if ([self.picked containsObject:uid]) { [self.picked removeObject:uid]; }
+    else { [self.picked addObject:uid]; }
+    BOOL can = self.picked.count > 0;
+    self.sendButton.enabled = can;
+    self.sendButton.alpha = can ? 1.0 : 0.45;
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)sendTapped {
+    if (!self.picked.count) { return; }
+    NSArray *ids = [self.picked copy];
+    NSString *text = self.text ?: @"";
+    __weak typeof(self) weakSelf = self;
+    __block NSInteger left = (NSInteger)ids.count;
+    __block BOOL anyOk = NO;
+    for (NSNumber *uid in ids) {
+        [LGAPI post:@"/send" body:@{@"to": uid, @"content": text, @"type": @"text"}
+         completion:^(NSDictionary *json, NSError *error) {
+            if (!error && [json[@"ok"] boolValue] != NO) { anyOk = YES; }
+            left -= 1;
+            if (left > 0) { return; }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(self) self_ = weakSelf;
+                if (self_.onDone) { self_.onDone(anyOk); }
+                [self_ dismissViewControllerAnimated:YES completion:^{
+                    LGToast(anyOk ? @"已转发" : @"转发失败");
+                }];
+            });
+        }];
+    }
+}
+
+@end
+
 @implementation ChatViewController
 
 - (instancetype)initWithKey:(NSString *)key {
@@ -12038,7 +12220,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     [self.typingBar addSubview:typingText];
 
     UIButton *back = BTN(CGRectMake(10, 52, 40, 40), @"", self, @selector(backTapped));
-    [back setImage:LGIconImage(@"chevron.left", 25) forState:UIControlStateNormal];
+    [back setImage:LGIconImage(@"chevron.left", 27) forState:UIControlStateNormal];
     back.tintColor = M3Primary();
     [header addSubview:back];
 
@@ -12063,7 +12245,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     BOOL isDirect = [STR(conv[@"type"]) isEqualToString:@"u"] && self.peerUid > 0;
     if (!isDirect) {
         UIButton *search = BTN(CGRectMake(w - 96, 52, 42, 40), @"", self, @selector(searchChatTapped));
-        [search setImage:LGIconImage(@"magnifyingglass", 22) forState:UIControlStateNormal];
+        [search setImage:LGIconImage(@"magnifyingglass", 24) forState:UIControlStateNormal];
         search.tintColor = M3Primary();
         [header addSubview:search];
     }
@@ -12194,7 +12376,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     [composer addSubview:self.keyboardButton];
 
     self.sendButton = BTN(CGRectMake(w - 24 - 50, 3, 42, 42), @"", self, @selector(sendTapped));
-    [self.sendButton setImage:LGIconImage(@"arrow.up", 20) forState:UIControlStateNormal];
+    [self.sendButton setImage:LGIconImage(@"arrow.up", 22) forState:UIControlStateNormal];
     self.sendButton.tintColor = [UIColor whiteColor];
     self.sendButton.backgroundColor = M3Primary();
     self.sendButton.layer.cornerRadius = 21;
@@ -12769,34 +12951,10 @@ static void LGWarmupSocial(void) {
 - (void)forwardMessage:(NSDictionary *)message {
     NSString *text = STR(message[@"content"]);
     if (!text.length) { LGToast(@"这条消息没有可转发的文字"); return; }
-    __weak typeof(self) weakSelf = self;
-    [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
-        typeof(self) self_ = weakSelf;
-        if (!self_ || error) { return; }
-        NSArray *friends = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"转发给…" message:nil
-                                                                   preferredStyle:UIAlertControllerStyleActionSheet];
-            for (NSDictionary *u in friends) {
-                NSInteger uid = [u[@"id"] integerValue];
-                NSString *name = LGRemarkGet(uid) ?: STR(u[@"name"]);
-                [sheet addAction:[UIAlertAction actionWithTitle:name.length ? name : [NSString stringWithFormat:@"UID %ld", (long)uid]
-                                                          style:UIAlertActionStyleDefault
-                                                        handler:^(UIAlertAction *a) {
-                    [LGAPI post:@"/send" body:@{@"to": @(uid), @"content": text, @"type": @"text"}
-                     completion:^(NSDictionary *j2, NSError *e2) {
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            LGToast((!e2 && [j2[@"ok"] boolValue] != NO) ? @"已转发" : @"转发失败");
-                        });
-                    }];
-                }]];
-            }
-            [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-            sheet.popoverPresentationController.sourceView = self_.view;
-            sheet.popoverPresentationController.sourceRect = CGRectMake(self_.view.bounds.size.width / 2, self_.view.bounds.size.height / 2, 1, 1);
-            [self_ presentViewController:sheet animated:YES completion:nil];
-        });
-    }];
+    LGForwardViewController *page = [[LGForwardViewController alloc] init];
+    page.text = text;
+    page.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:page animated:YES completion:nil];
 }
 
 - (void)tableTapped:(UITapGestureRecognizer *)gesture {
