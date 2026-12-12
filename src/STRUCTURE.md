@@ -1,4 +1,4 @@
-<img src="../../Assets/AppIcon/Icon-1024.png" width="88" align="right" alt="ovo-chatslo">
+<img src="../Assets/AppIcon/Icon-1024.png" width="88" align="right" alt="ovo-chatslo">
 
 # 工程结构
 
