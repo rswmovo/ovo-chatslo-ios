@@ -13519,12 +13519,20 @@ static void LGWarmupSocial(void) {
         NSMutableArray *list = conv[@"messages"];
         NSString *mid = STR(message[@"id"]);
         for (NSUInteger i = 0; i < list.count; i++) {
-            if ([STR(list[i][@"id"]) isEqualToString:mid]) {
-                list[i][@"content"] = content; list[i][@"edited"] = @YES; break;
-            }
+            if (![STR(list[i][@"id"]) isEqualToString:mid]) { continue; }
+            NSMutableDictionary *fresh = [list[i] mutableCopy];
+            fresh[@"content"] = content;
+            fresh[@"edited"] = @YES;
+            /* 旧正文可能是端到端密文，留着会被解密回原文 */
+            [fresh removeObjectForKey:@"sealed"];
+            [fresh removeObjectForKey:@"enc"];
+            [fresh removeObjectForKey:@"e2e"];
+            list[i] = fresh;
+            break;
         }
         [[LGChatStore shared] save];
         [weakSelf reloadMessages];
+        LGToast(@"已修改");
         [LGAPI post:@"/msg_edit" body:@{@"id": mid, @"content": content} completion:^(NSDictionary *json, NSError *error) {
             if (error || [json[@"ok"] isEqual:@NO]) { dispatch_async(dispatch_get_main_queue(), ^{ LGToast(@"修改失败，可能已超过可修改时间"); }); }
         }];
@@ -25882,6 +25890,20 @@ static void LGAlertRender(UIViewController *host, UIAlertController *ac) {
     }
     card.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
     [mask addSubview:card];
+
+    __weak UIView *weakCard = card;
+    __weak UIView *weakHostView = host.view;
+    id kbObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardWillChangeFrameNotification
+                                                                     object:nil queue:[NSOperationQueue mainQueue]
+                                                                 usingBlock:^(NSNotification *note) {
+        UIView *c = weakCard; UIView *hv = weakHostView;
+        if (!c || !hv || !c.superview) { return; }
+        CGRect kb = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+        CGFloat overlap = CGRectGetMaxY(hv.bounds) - CGRectGetMinY([hv convertRect:kb fromView:nil]);
+        CGFloat need = CGRectGetMaxY(c.frame) - (CGRectGetMaxY(hv.bounds) - MAX(0, overlap)) + 16;
+        c.transform = CGAffineTransformMakeTranslation(0, -MAX(0, need));
+    }];
+    objc_setAssociatedObject(mask, "lgKbObserver", kbObserver, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     card.alpha = 0.0;
     card.transform = CGAffineTransformMakeScale(0.94, 0.94);
