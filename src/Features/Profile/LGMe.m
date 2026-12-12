@@ -425,8 +425,10 @@
     self.signLabel.text = sign.length ? sign : @"这个人很安静";
     NSString *avatar = AbsoluteURL(STR(user[@"avatar"]));
     if (avatar.length) {
+        /* 头像地址可能是同名覆盖，加个时间戳绕开本地图片缓存 */
+        NSString *fresh = [avatar stringByAppendingFormat:@"%@t=%ld", [avatar rangeOfString:@"?"].location == NSNotFound ? @"?" : @"&", (long)[[NSDate date] timeIntervalSince1970]];
         __weak typeof(self) weakSelfAvatar = self;
-        [LGMedia imageFor:avatar completion:^(UIImage *img) {
+        [LGMedia imageFor:fresh completion:^(UIImage *img) {
             if (!img || !weakSelfAvatar) { return; }
             weakSelfAvatar.avatarView.image = img;
             [[weakSelfAvatar.avatarView viewWithTag:700] removeFromSuperview];

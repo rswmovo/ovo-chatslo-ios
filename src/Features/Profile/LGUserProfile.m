@@ -571,6 +571,33 @@ UIImage *LGDownscaleImage(UIImage *image, CGFloat maxSide) {
     return out ?: image;
 }
 
+/* 上传接口字段不统一：url / path / file / data.url 都认 */
+static NSString *LGUploadResultURL(id json) {
+    if (![json isKindOfClass:[NSDictionary class]]) { return @""; }
+    NSDictionary *dict = json;
+    NSArray *keys = @[@"url", @"path", @"file", @"src", @"link"];
+    for (NSString *key in keys) {
+        id value = dict[key];
+        if ([value isKindOfClass:[NSString class]] && [(NSString *)value length]) { return value; }
+    }
+    id data = dict[@"data"];
+    if ([data isKindOfClass:[NSString class]] && [(NSString *)data length]) { return data; }
+    if ([data isKindOfClass:[NSDictionary class]]) {
+        for (NSString *key in keys) {
+            id value = ((NSDictionary *)data)[key];
+            if ([value isKindOfClass:[NSString class]] && [(NSString *)value length]) { return value; }
+        }
+    }
+    id result = dict[@"result"];
+    if ([result isKindOfClass:[NSDictionary class]]) {
+        for (NSString *key in keys) {
+            id value = ((NSDictionary *)result)[key];
+            if ([value isKindOfClass:[NSString class]] && [(NSString *)value length]) { return value; }
+        }
+    }
+    return @"";
+}
+
 void LGUploadAvatarImage(UIImage *image, void (^done)(NSString *url)) {
     LGUploadImage(LGDownscaleImage(image, 512), done);
 }
@@ -607,6 +634,8 @@ void LGUploadImage(UIImage *image, void (^done)(NSString *url)) {
     request.timeoutInterval = 30;
     [request setValue:[NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary] forHTTPHeaderField:@"Content-Type"];
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:[kOrigin stringByAppendingString:@"/"] forHTTPHeaderField:@"Referer"];
+    [request setValue:@"application/json, text/plain, */*" forHTTPHeaderField:@"Accept"];
     if ([LGSession token].length) { [request setValue:[LGSession token] forHTTPHeaderField:@"X-Token"]; }
     [request setValue:LGClientKey forHTTPHeaderField:@"X-OVO-Client"];
     [request setValue:@"1" forHTTPHeaderField:@"X-Crypto"];
@@ -615,7 +644,8 @@ void LGUploadImage(UIImage *image, void (^done)(NSString *url)) {
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
         completionHandler:^(NSData *responseData, NSURLResponse *response, NSError *error) {
             id json = responseData.length ? [NSJSONSerialization JSONObjectWithData:responseData options:0 error:nil] : nil;
-            NSString *url = [json isKindOfClass:[NSDictionary class]] ? STR(json[@"url"]) : @"";
+            NSString *url = LGUploadResultURL(json);
+            if (url.length && ![url hasPrefix:@"http"]) { url = AbsoluteURL(url); }
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!url.length) {
                     LGToast(error ? error.localizedDescription : @"上传失败，换一张图再试");
@@ -661,6 +691,8 @@ void LGUploadImageProgress(UIImage *image, void (^progress)(double), void (^done
     request.timeoutInterval = 60;
     [request setValue:[NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary] forHTTPHeaderField:@"Content-Type"];
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:[kOrigin stringByAppendingString:@"/"] forHTTPHeaderField:@"Referer"];
+    [request setValue:@"application/json, text/plain, */*" forHTTPHeaderField:@"Accept"];
     if ([LGSession token].length) { [request setValue:[LGSession token] forHTTPHeaderField:@"X-Token"]; }
     [request setValue:LGClientKey forHTTPHeaderField:@"X-OVO-Client"];
     [request setValue:@"1" forHTTPHeaderField:@"X-Crypto"];
@@ -674,7 +706,8 @@ void LGUploadImageProgress(UIImage *image, void (^progress)(double), void (^done
     NSURLSessionUploadTask *task = [session uploadTaskWithRequest:request fromData:body
                                                 completionHandler:^(NSData *responseData, NSURLResponse *response, NSError *error) {
         id json = responseData.length ? [NSJSONSerialization JSONObjectWithData:responseData options:0 error:nil] : nil;
-        NSString *url = [json isKindOfClass:[NSDictionary class]] ? STR(json[@"url"]) : @"";
+        NSString *url = LGUploadResultURL(json);
+        if (url.length && ![url hasPrefix:@"http"]) { url = AbsoluteURL(url); }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!url.length) {
                 LGToast(error ? error.localizedDescription : @"上传失败");
