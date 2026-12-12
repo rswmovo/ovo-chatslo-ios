@@ -6164,6 +6164,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
     NSDictionary *groupOf = @{
         @"我的资料": @"账号", @"好友": @"账号",
         @"每日签到": @"互动", @"公告": @"互动", @"黑名单": @"互动",
+        @"外观": @"外观与数据",
         @"更换字体": @"外观与数据", @"相册与存储空间": @"外观与数据",
         @"修改密码": @"安全与关于", @"绑定邮箱": @"安全与关于", @"应用锁": @"安全与关于",
         @"关于": @"更多", @"自动更新": @"更多"
@@ -11508,6 +11509,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 @property (nonatomic, strong) UIImageView *cardAvatar;
 @property (nonatomic, strong) NSDictionary *filePayload;
 @property (nonatomic, copy) void (^onFileTap)(void);
+@property (nonatomic, assign) BOOL fileDownloading;
 - (void)fileHit:(id)sender;
 @property (nonatomic, strong) UILabel *cardInitial;
 - (void)configureAudio:(BOOL)isAudio message:(NSDictionary *)message mine:(BOOL)mine;
@@ -11515,6 +11517,20 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 - (void)hideUploadRing;
 @end
 
+@interface LGFileExportHelper : NSObject <UIDocumentPickerDelegate>
+@end
+
+static id gFileExportHelper = nil;
+
+@implementation LGFileExportHelper
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    gFileExportHelper = nil;
+    LGToast(@"已保存到文件");
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    gFileExportHelper = nil;
+}
+@end
 @implementation ChatCell
 
 - (void)avatarTapped:(UITapGestureRecognizer *)gesture {
@@ -11684,12 +11700,75 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 - (void)fileHit:(id)sender {
     NSString *u = AbsoluteURL(STR(self.filePayload[@"url"]));
     if (!u.length) { return; }
-    [[UIApplication sharedApplication] openURL:[NSURL URLWithString:u] options:@{} completionHandler:nil];
+    if (self.fileDownloading) { return; }
+    self.fileDownloading = YES;
+    UIView *box = [self.contentView viewWithTag:8870];
+    UIView *ring = [box viewWithTag:8877];
+    UIImageView *arrow = (UIImageView *)[box viewWithTag:8874];
+    ring.hidden = NO;
+    arrow.hidden = YES;
+    CAShapeLayer *arc = (CAShapeLayer *)ring.layer.sublayers.firstObject;
+    arc.strokeEnd = 0.75;
+    CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    spin.fromValue = @0;
+    spin.toValue = @(M_PI * 2);
+    spin.duration = 0.9;
+    spin.repeatCount = HUGE_VALF;
+    [ring.layer addAnimation:spin forKey:@"spin"];
+
+    NSURL *url = [NSURL URLWithString:u];
+    __weak ChatCell *weakSelf = self;
+    NSURLSessionDownloadTask *task = [[NSURLSession sharedSession] downloadTaskWithURL:url
+                                                                     completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ChatCell *cell_ = weakSelf;
+            if (!cell_) { return; }
+            cell_.fileDownloading = NO;
+            [ring.layer removeAnimationForKey:@"spin"];
+            ring.hidden = YES;
+            arrow.hidden = NO;
+            arc.strokeEnd = 0.05;
+            if (error || !location) { LGToast(@"文件下载失败"); return; }
+            NSString *name = STR(cell_.filePayload[@"name"]);
+            if (!name.length) { name = @"file"; }
+            NSString *dest = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+            [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+            NSError *moveError = nil;
+            [[NSFileManager defaultManager] moveItemAtURL:location toURL:[NSURL fileURLWithPath:dest] error:&moveError];
+            if (moveError) { LGToast(@"文件保存失败"); return; }
+            [ChatCell presentFileOptions:[NSURL fileURLWithPath:dest]];
+        });
+    }];
+    [task resume];
+}
+
++ (void)presentFileOptions:(NSURL *)fileURL {
+    UIViewController *host = UIApplication.sharedApplication.keyWindow.rootViewController;
+    while (host.presentedViewController) { host = host.presentedViewController; }
+    if (!host) { return; }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:fileURL.lastPathComponent
+                                                                  message:@"文件已下载"
+                                                           preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"保存到文件" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        LGFileExportHelper *helper = [[LGFileExportHelper alloc] init];
+        gFileExportHelper = helper;
+        UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[fileURL] asCopy:YES];
+        picker.delegate = helper;
+        [host presentViewController:picker animated:YES completion:nil];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"用其他程序打开" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[fileURL] applicationActivities:nil];
+        share.popoverPresentationController.sourceView = host.view;
+        [host presentViewController:share animated:YES completion:nil];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [host presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)prepareForReuse {
     [super prepareForReuse];
     self.filePayload = nil;
+    self.fileDownloading = NO;
     self.contentView.transform = CGAffineTransformIdentity;
     UIView *hint = [self viewWithTag:9830];
     hint.alpha = 0;
@@ -12168,6 +12247,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 @end
 
 static LGFilePickHelper *gFilePickHelper = nil;
+
 
 @implementation LGFilePickHelper
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
@@ -14179,15 +14259,43 @@ static void LGWarmupSocial(void) {
                             @"pptx": @"application/vnd.openxmlformats-officedocument.presentationml.presentation",
                             @"apk": @"application/vnd.android.package-archive"};
     NSString *mime = mimes[ext] ?: @"application/octet-stream";
-    LGUploadHUD *hud = [LGUploadHUD showInView:self.view totalBytes:data.length];
+    NSMutableDictionary *conv = [self conv];
+    NSMutableDictionary *local = [NSMutableDictionary dictionary];
+    NSString *uuid = [[NSUUID UUID] UUIDString];
+    local[@"id"] = [NSString stringWithFormat:@"local-%@", uuid];
+    local[@"type"] = @"file";
+    local[@"content"] = [NSString stringWithFormat:@"[文件] %@", name];
+    local[@"from"] = @([LGMeId() integerValue]);
+    local[@"to"] = conv[@"peer"] ?: @0;
+    local[@"gid"] = conv[@"gid"] ?: @0;
+    local[@"ts"] = @([[NSDate date] timeIntervalSince1970]);
+    local[@"pending"] = @YES;
+    local[@"uploading"] = @YES;
+    local[@"upload_progress"] = @0;
+    local[@"file"] = @{@"name": name, @"size": @(data.length), @"mime": mime, @"url": @""};
+    [(NSMutableArray *)conv[@"messages"] addObject:local];
+    conv[@"lastTs"] = local[@"ts"];
+    conv[@"lastText"] = [NSString stringWithFormat:@"[文件] %@", name];
+    [[LGChatStore shared] save];
+    [self reloadMessages];
+    [self scrollToBottomAnimated:YES];
+
     __weak typeof(self) weakSelf = self;
     LGUploadFileProgress(data, name, mime, ^(double value) {
-        [hud updateProgress:value];
+        local[@"upload_progress"] = @(value);
+        [weakSelf reloadMessages];
     }, ^(NSString *u) {
-        [hud finishSuccess:u.length > 0 message:(u.length ? @"文件已上传" : @"文件上传失败")];
-        if (!u.length) { return; }
-        NSDictionary *file = @{@"url": u, @"name": name, @"size": @(data.length), @"mime": mime};
-        [weakSelf sendContent:[NSString stringWithFormat:@"[文件] %@", name] type:@"file" extra:@{@"file": file}];
+        local[@"uploading"] = @NO;
+        if (!u.length) {
+            local[@"pending"] = @NO;
+            local[@"failed"] = @YES;
+            local[@"metatext"] = @"文件上传失败";
+            [[LGChatStore shared] save];
+            [weakSelf reloadMessages];
+            return;
+        }
+        local[@"file"] = @{@"url": u, @"name": name, @"size": @(data.length), @"mime": mime};
+        [weakSelf dispatchLocal:local];
     });
 }
 
@@ -15005,6 +15113,30 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         sz.text = fsizeText;
         sz.frame = CGRectMake(61, (bubbleH - 34) / 2 + 17, bubbleWidth - 61 - 38, 14);
         [box viewWithTag:8874].frame = CGRectMake(bubbleWidth - 32, (bubbleH - 20) / 2, 20, 20);
+        UIView *ring = [box viewWithTag:8877];
+        if (!ring) {
+            ring = [[UIView alloc] initWithFrame:CGRectMake(bubbleWidth - 32, (bubbleH - 20) / 2, 20, 20)];
+            ring.tag = 8877;
+            ring.userInteractionEnabled = NO;
+            CAShapeLayer *arc = [CAShapeLayer layer];
+            arc.frame = CGRectMake(0, 0, 20, 20);
+            arc.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(2, 2, 16, 16)].CGPath;
+            arc.fillColor = [UIColor clearColor].CGColor;
+            arc.strokeColor = M3Primary().CGColor;
+            arc.lineWidth = 2;
+            arc.lineCap = kCALineCapRound;
+            arc.strokeStart = 0;
+            arc.strokeEnd = 0.05;
+            [ring.layer addSublayer:arc];
+            [box addSubview:ring];
+        }
+        ring.frame = CGRectMake(bubbleWidth - 32, (bubbleH - 20) / 2, 20, 20);
+        BOOL uploadingFile = [message[@"uploading"] boolValue];
+        ring.hidden = !uploadingFile;
+        [box viewWithTag:8874].hidden = uploadingFile;
+        CAShapeLayer *arc = (CAShapeLayer *)ring.layer.sublayers.firstObject;
+        arc.strokeColor = M3Primary().CGColor;
+        arc.strokeEnd = MAX(0.04, MIN(1.0, [message[@"upload_progress"] doubleValue]));
         [box viewWithTag:8876].frame = box.bounds;
         [cell.contentView bringSubviewToFront:box];
         cell.onFileTap = nil;
