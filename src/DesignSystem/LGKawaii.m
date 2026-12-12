@@ -51,7 +51,12 @@ static void LGKawaiiInstallFontSwizzle(void);
 void LGKawaiiPrepare(void) {
     if (gKawaiiFontReady) { return; }
     gKawaiiFontReady = YES;
-    if (!LGKawaiiOn()) { return; }
+    /* 3.0.8：字体固定，清掉旧版留下的自定义字体选择 */
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if (![defaults boolForKey:@"lg.fontForced308"]) {
+        [defaults removeObjectForKey:@"lg.fontName"];
+        [defaults setBool:YES forKey:@"lg.fontForced308"];
+    }
     NSString *path = [[NSBundle mainBundle] pathForResource:@"zk" ofType:@"ttf"];
     if (!path.length) { LGKawaiiInstallFontSwizzle(); return; }
     CFErrorRef error = NULL;

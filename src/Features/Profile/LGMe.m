@@ -534,7 +534,7 @@
         @"我的资料": @"账号", @"好友": @"账号", @"多账号管理": @"账号",
         @"每日签到": @"互动", @"公告": @"互动", @"黑名单": @"互动",
         @"外观": @"外观与数据",
-        @"更换字体": @"外观与数据", @"吉伊卡哇音效": @"外观与数据", @"相册与存储空间": @"外观与数据",
+        @"吉伊卡哇音效": @"外观与数据", @"相册与存储空间": @"外观与数据",
         @"修改密码": @"安全与关于", @"绑定邮箱": @"安全与关于", @"应用锁": @"安全与关于",
         @"关于": @"更多", @"自动更新": @"更多",
         @"退出登录": @"账号操作"
@@ -613,7 +613,6 @@
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
         @{@"title": @"黑名单", @"desc": @"屏蔽与解除", @"symbol": @"hand.raised", @"cls": @"BlockListViewController"},
         @{@"title": @"外观", @"desc": (LGConceptUIEnabled() ? @"概念版 · 炫彩深色" : @"浅色 / 深色 / 跟随系统"), @"symbol": @"circle.lefthalf.filled", @"cls": @"LGAppearancePageController"},
-        @{@"title": @"更换字体", @"desc": @"上传字体文件并全局切换", @"symbol": @"textformat.size", @"cls": @"FontSettingsViewController"},
         @{@"title": @"吉伊卡哇音效", @"desc": (LGKawaiiOn() ? (LGKawaiiSoundEnabled() ? @"当前：开启，点这里切换" : @"当前：关闭，点这里切换") : @"当前皮肤没有音效"), @"symbol": @"speaker.wave.2", @"cls": @"LGKawaiiSoundSettingsViewController"},
         @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群", @"symbol": @"info.circle", @"cls": @"AboutViewController"},
         @{@"title": @"自动更新", @"desc": @"从 GitHub 检查并下载新版本", @"symbol": @"arrow.triangle.2.circlepath", @"cls": @"LGUpdateViewController"},

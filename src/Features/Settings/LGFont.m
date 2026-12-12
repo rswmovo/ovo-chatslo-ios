@@ -22,8 +22,11 @@ NSString *LGResolveFontName(NSString *family) {
 }
 
 UIFont *LGStyledFont(UIFont *base) {
-    NSString *family = LGSelectedFont();
     if (!base) { return base; }
+    /* 3.0.8 起字体固定：全 App 强制站酷快乐体 */
+    UIFont *forced = LGKawaiiFont(base.pointSize, base.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold ? UIFontWeightBold : UIFontWeightRegular);
+    if (forced) { return forced; }
+    NSString *family = LGSelectedFont();
     /* 内置字体：不受皮肤默认字体影响，选了就一定生效 */
     if ([family isEqualToString:@"__system__"]) { return base; }
     if ([family isEqualToString:@"__sticker__"]) {
@@ -53,7 +56,7 @@ UIFont *LGStyledFont(UIFont *base) {
 }
 
 void LGApplyFontToView(UIView *view) {
-    if (!LGSelectedFont().length && !LGConceptUIEnabled() && !LGKawaiiOn()) { return; }
+    /* 字体已固定，每次都要铺 */
     if ([view isKindOfClass:[UILabel class]]) { ((UILabel *)view).font = LGStyledFont(((UILabel *)view).font); }
     else if ([view isKindOfClass:[UITextField class]]) { ((UITextField *)view).font = LGStyledFont(((UITextField *)view).font); }
     else if ([view isKindOfClass:[UITextView class]]) { ((UITextView *)view).font = LGStyledFont(((UITextView *)view).font); }

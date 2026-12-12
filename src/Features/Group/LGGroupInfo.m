@@ -344,7 +344,6 @@ void LGGroupPrefetch(NSInteger gid) {
         [list addObject:@{@"title": @"设置群头像"}];
     }
     [list addObject:@{@"title": @"群二维码"}];
-    [list addObject:@{@"title": @"群分享"}];
     [list addObject:@{@"title": @"退出群聊", @"danger": @YES}];
     if ([self isOwner]) { [list addObject:@{@"title": @"解散群聊", @"danger": @YES}]; }
     return list;
@@ -362,10 +361,6 @@ void LGGroupPrefetch(NSInteger gid) {
         GroupQRCodeViewController *page = [[GroupQRCodeViewController alloc] init];
         page.gid = self.gid;
         [self.navigationController pushViewController:page animated:YES];
-        return;
-    }
-    if ([title isEqualToString:@"群分享"]) {
-        [self shareGroupCard];
         return;
     }
     if ([title isEqualToString:@"退出群聊"]) {

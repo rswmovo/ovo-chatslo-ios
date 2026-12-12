@@ -87,6 +87,11 @@
     self.table.delegate = self;
     [self.view addSubview:self.table];
 
+    UILabel *hint = LBL(CGRectMake(16, 200, w - 32, 40), @"输入昵称或 UID 搜索用户", 13, UIFontWeightRegular, M3Variant());
+    hint.textAlignment = NSTextAlignmentCenter;
+    hint.tag = 8301;
+    [self.view addSubview:hint];
+
     self.candidates = @[];
     [self loadUsers];
 }
@@ -100,6 +105,9 @@
 - (BOOL)textFieldShouldReturn:(UITextField *)textField { [textField resignFirstResponder]; return YES; }
 
 - (void)queryChanged {
+    NSString *q = [self.uidField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    UIView *hint = [self.view viewWithTag:8301];
+    hint.hidden = q.length > 0;
     [self.table reloadData];
 }
 
@@ -124,7 +132,7 @@
 
 - (NSArray *)filtered {
     NSString *q = [[self.uidField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
-    if (!q.length) { return self.candidates; }
+    if (!q.length) { return @[]; }
     NSMutableArray *out = [NSMutableArray array];
     for (NSDictionary *user in self.candidates) {
         NSString *name = STR(user[@"name"]);
