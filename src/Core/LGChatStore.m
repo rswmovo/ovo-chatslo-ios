@@ -445,7 +445,13 @@ NSDictionary *LGQuoteIndexLookup(NSString *mid) {
 - (NSString *)avatarForConv:(NSDictionary *)conv {
     NSString *type = STR(conv[@"type"]);
     if ([type isEqualToString:@"g"]) {
-        return AbsoluteURL(self.groups[STR(conv[@"gid"])][@"avatar"]);
+        NSString *gid = STR(conv[@"gid"]);
+        NSString *avatar = AbsoluteURL(STR(self.groups[gid][@"avatar"]));
+        if (!avatar.length) {
+            NSDictionary *cached = LGGroupCached([gid integerValue]);
+            avatar = AbsoluteURL(STR(cached[@"avatar"]));
+        }
+        return avatar;
     }
     NSString *peer = STR(conv[@"peer"]);
     return AbsoluteURL(self.people[peer][@"avatar"]);

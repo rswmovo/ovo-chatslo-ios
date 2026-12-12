@@ -569,8 +569,26 @@ void LGGroupPrefetch(NSInteger gid) {
         LGUploadAvatarImage(image, ^(NSString *url) {
             [LGAPI post:@"/group_avatar" body:@{@"gid": @(weakSelf.gid), @"avatar": url} completion:^(NSDictionary *json, NSError *error) {
                 dispatch_async(dispatch_get_main_queue(), ^{
+                    typeof(self) self_ = weakSelf;
+                    if (!self_) { return; }
+                    if (error || [json[@"ok"] isEqual:@NO]) {
+                        LGToast(error ? error.localizedDescription : (STR(json[@"error"]).length ? STR(json[@"error"]) : @"头像没保存上"));
+                        return;
+                    }
+                    /* 本地先认：群详情、聊天列表立刻显示新头像 */
+                    NSMutableDictionary *local = [self_.group mutableCopy] ?: [NSMutableDictionary dictionary];
+                    local[@"avatar"] = url;
+                    self_.group = local;
+                    LGGroupStore(self_.gid, local);
+                    NSMutableDictionary *bucket = [[LGChatStore shared] groups];
+                    NSMutableDictionary *row = [bucket[@(self_.gid).stringValue] mutableCopy];
+                    if (!row) { row = [NSMutableDictionary dictionary]; }
+                    row[@"avatar"] = url;
+                    bucket[@(self_.gid).stringValue] = row;
+                    [[LGChatStore shared] save];
+                    [self_ buildUI];
                     [[LGChatStore shared] refreshMeta];
-                    [weakSelf loadGroup];
+                    [self_ loadGroup];
                 });
             }];
         });

@@ -674,6 +674,8 @@
 #pragma mark - 吉伊卡哇音效开关
 
 @interface LGKawaiiSoundSettingsViewController : UIViewController
+@property (nonatomic, strong) UILabel *stateLabel;
+@property (nonatomic, strong) UISwitch *toggle;
 @end
 
 @implementation LGKawaiiSoundSettingsViewController
@@ -704,6 +706,8 @@
     UILabel *state = LBL(CGRectMake(16, 200, w - 32, 20),
                          toggle.on ? @"已开启" : @"已关闭", 12, UIFontWeightRegular, M3Variant());
     state.tag = 7711;
+    self.stateLabel = state;
+    self.toggle = toggle;
     [self.view addSubview:state];
 
     if (!LGKawaiiOn()) {
@@ -712,11 +716,15 @@
     }
 }
 
+- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+
 - (void)toggled:(UISwitch *)sender {
-    LGKawaiiSoundSet(sender.isOn);
-    UILabel *state = (UILabel *)[self.view viewWithTag:7711];
-    state.text = sender.isOn ? @"已开启" : @"已关闭";
-    if (sender.isOn) { LGKawaiiSound(@"kw_click"); }
+    BOOL on = sender.isOn;
+    LGKawaiiSoundSet(on);
+    self.stateLabel.text = on ? @"已开启" : @"已关闭";
+    if (on) {
+        dispatch_async(dispatch_get_main_queue(), ^{ LGKawaiiSound(@"kw_click"); });
+    }
 }
 
 @end
