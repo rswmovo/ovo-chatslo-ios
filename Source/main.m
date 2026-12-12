@@ -6249,6 +6249,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
         @{@"title": @"每日签到", @"desc": @"签到与排行榜", @"symbol": @"checkmark.seal", @"cls": @"CheckinViewController"},
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
         @{@"title": @"黑名单", @"desc": @"屏蔽与解除", @"symbol": @"hand.raised", @"cls": @"BlockListViewController"},
+        @{@"title": @"外观", @"desc": @"浅色 / 深色 / 跟随系统", @"symbol": @"circle.lefthalf.filled", @"cls": @"LGAppearancePageController"},
         @{@"title": @"更换字体", @"desc": @"上传字体文件并全局切换", @"symbol": @"textformat.size", @"cls": @"FontSettingsViewController"},
         @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群", @"symbol": @"info.circle", @"cls": @"AboutViewController"},
         @{@"title": @"自动更新", @"desc": @"从 GitHub 检查并下载新版本", @"symbol": @"arrow.triangle.2.circlepath", @"cls": @"LGUpdateViewController"},
@@ -11505,6 +11506,9 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 @property (nonatomic, strong) UILabel *audioTime;
 @property (nonatomic, strong) UIImageView *audioIcon;
 @property (nonatomic, strong) UIImageView *cardAvatar;
+@property (nonatomic, strong) NSDictionary *filePayload;
+@property (nonatomic, copy) void (^onFileTap)(void);
+- (void)fileHit:(id)sender;
 @property (nonatomic, strong) UILabel *cardInitial;
 - (void)configureAudio:(BOOL)isAudio message:(NSDictionary *)message mine:(BOOL)mine;
 - (void)showUploadRing:(double)progress;
@@ -11677,8 +11681,15 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     [self.bubble viewWithTag:901].hidden = YES;
 }
 
+- (void)fileHit:(id)sender {
+    NSString *u = AbsoluteURL(STR(self.filePayload[@"url"]));
+    if (!u.length) { return; }
+    [[UIApplication sharedApplication] openURL:[NSURL URLWithString:u] options:@{} completionHandler:nil];
+}
+
 - (void)prepareForReuse {
     [super prepareForReuse];
+    self.filePayload = nil;
     self.contentView.transform = CGAffineTransformIdentity;
     UIView *hint = [self viewWithTag:9830];
     hint.alpha = 0;
@@ -12150,6 +12161,26 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 
 @end
 
+#pragma mark - 文件选择
+
+@interface LGFilePickHelper : NSObject <UIDocumentPickerDelegate>
+@property (nonatomic, copy) void (^onPick)(NSURL *url);
+@end
+
+static LGFilePickHelper *gFilePickHelper = nil;
+
+@implementation LGFilePickHelper
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *first = urls.count ? urls.firstObject : nil;
+    void (^cb)(NSURL *) = self.onPick;
+    gFilePickHelper = nil;
+    if (cb) { cb(first); }
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    gFilePickHelper = nil;
+}
+@end
+
 @implementation ChatViewController
 
 - (instancetype)initWithKey:(NSString *)key {
@@ -12327,11 +12358,11 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     [self.view addSubview:self.stickerTray];
 
     self.attachButton = BTN(CGRectMake(0, 3, 42, 42), @"", self, @selector(attachTapped));
-    [self.attachButton setImage:LGIconImage(@"plus", 22) forState:UIControlStateNormal];
-    [self.attachButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIFontWeightBold]
+    [self.attachButton setImage:LGIconImage(@"plus", 24) forState:UIControlStateNormal];
+    [self.attachButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:21 weight:UIFontWeightBold]
                                      forImageInState:UIControlStateNormal];
-    self.attachButton.tintColor = M3Primary();
-    self.attachButton.backgroundColor = M3High();
+    self.attachButton.tintColor = M3OnSurface();
+    self.attachButton.backgroundColor = M3PrimaryContainer();
     self.attachButton.layer.cornerRadius = 21;
     self.attachButton.layer.cornerCurve = kCACornerCurveContinuous;
     [composer addSubview:self.attachButton];
@@ -12364,7 +12395,13 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     self.input = FIELD(CGRectMake(58, 3, w - 24 - 58 - 58, 42), @"发消息…", NO);
     self.input.delegate = self;
     self.input.returnKeyType = UIReturnKeySend;
-    self.input.backgroundColor = [UIColor clearColor];
+    self.input.backgroundColor = M3High();
+    self.input.layer.cornerRadius = 21;
+    self.input.layer.cornerCurve = kCACornerCurveContinuous;
+    self.input.clipsToBounds = YES;
+    UIView *inputPad = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 14, 42)];
+    self.input.leftView = inputPad;
+    self.input.leftViewMode = UITextFieldViewModeAlways;
     [self.input addTarget:self action:@selector(inputChanged:) forControlEvents:UIControlEventEditingChanged];
     NSString *draft = STR(conv[@"draft"]);
     if (draft.length) { self.input.text = draft; }
@@ -12381,8 +12418,10 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 
     self.sendButton = BTN(CGRectMake(w - 24 - 50, 3, 42, 42), @"", self, @selector(sendTapped));
     [self.sendButton setImage:LGIconImage(@"arrow.up", 22) forState:UIControlStateNormal];
-    self.sendButton.tintColor = [UIColor whiteColor];
-    self.sendButton.backgroundColor = M3Primary();
+    [self.sendButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIFontWeightBold]
+                                   forImageInState:UIControlStateNormal];
+    self.sendButton.tintColor = M3OnSurface();
+    self.sendButton.backgroundColor = M3PrimaryContainer();
     self.sendButton.layer.cornerRadius = 21;
     self.sendButton.layer.cornerCurve = kCACornerCurveContinuous;
     [composer addSubview:self.sendButton];
@@ -13913,7 +13952,7 @@ static void LGWarmupSocial(void) {
     body[@"content"] = STR(local[@"content"]);
     if ([STR(conv[@"type"]) isEqualToString:@"g"]) { body[@"gid"] = conv[@"gid"] ?: @0; }
     else { body[@"to"] = conv[@"peer"] ?: @0; }
-    for (NSString *key in @[@"image", @"video", @"audio", @"sid", @"sticker_sid", @"sticker_type", @"sticker_url", @"card"]) {
+    for (NSString *key in @[@"image", @"video", @"audio", @"sid", @"sticker_sid", @"sticker_type", @"sticker_url", @"card", @"file"]) {
         if (local[key]) { body[key] = local[key]; }
     }
     __weak typeof(self) weakSelf = self;
@@ -14024,8 +14063,8 @@ static void LGWarmupSocial(void) {
 }
 
 - (void)buildAttachMenu {
-    NSArray *items = @[@"表情", @"相册", @"语音", @"名片"];
-    NSArray *symbols = @[@"face.smiling", @"photo", @"mic", @"person.crop.rectangle"];
+    NSArray *items = @[@"表情", @"相册", @"语音", @"名片", @"文件"];
+    NSArray *symbols = @[@"face.smiling", @"photo", @"mic", @"person.crop.rectangle", @"doc"];
     CGFloat rowH = 44;
     UIView *menu = [[UIView alloc] initWithFrame:CGRectZero];
     menu.tag = 9500;
@@ -14068,15 +14107,13 @@ static void LGWarmupSocial(void) {
         if (index == 0) { [weakSelf stickerTapped]; }
         else if (index == 1) { [weakSelf imageTapped]; }
         else if (index == 2) { [weakSelf voiceModeTapped]; }
-        else { [weakSelf cardTapped]; }
+        else if (index == 3) { [weakSelf cardTapped]; }
+        else { [weakSelf fileTapped:nil]; }
     });
 }
 
 - (void)closeAttachMenu {
     self.attachMenu.hidden = YES;
-    [UIView animateWithDuration:0.18 animations:^{
-        self.attachButton.imageView.transform = CGAffineTransformIdentity;
-    }];
 }
 
 - (void)updateSendState {
@@ -14092,11 +14129,11 @@ static void LGWarmupSocial(void) {
     [self.view bringSubviewToFront:self.attachMenu];
     [self layoutChrome];
     self.attachMenu.alpha = 0.0;
-    self.attachMenu.transform = CGAffineTransformMakeTranslation(0, 14);
-    [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+    self.attachMenu.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(0, 18), CGAffineTransformMakeScale(0.94, 0.94));
+    [UIView animateWithDuration:0.34 delay:0 usingSpringWithDamping:0.78 initialSpringVelocity:0.6
+                        options:UIViewAnimationOptionCurveEaseOut animations:^{
         self.attachMenu.alpha = 1.0;
         self.attachMenu.transform = CGAffineTransformIdentity;
-        self.attachButton.imageView.transform = CGAffineTransformMakeRotation(M_PI / 4);
     } completion:nil];
 }
 
@@ -14111,6 +14148,47 @@ static void LGWarmupSocial(void) {
     sheet.popoverPresentationController.sourceView = self.attachButton;
     sheet.popoverPresentationController.sourceRect = self.attachButton.bounds;
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)fileTapped:(id)sender {
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.item"]
+                                                                                                 inMode:UIDocumentPickerModeImport];
+    LGFilePickHelper *helper = [[LGFilePickHelper alloc] init];
+    gFilePickHelper = helper;
+    __weak typeof(self) weakSelf = self;
+    helper.onPick = ^(NSURL *url) { [weakSelf sendFileAtURL:url]; };
+    picker.delegate = helper;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)sendFileAtURL:(NSURL *)url {
+    if (!url) { return; }
+    [url startAccessingSecurityScopedResource];
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    [url stopAccessingSecurityScopedResource];
+    if (!data.length) { LGToast(@"文件读取失败"); return; }
+    if (data.length > 100 * 1024 * 1024) { LGToast(@"文件不能超过 100MB"); return; }
+    NSString *name = url.lastPathComponent.length ? url.lastPathComponent : @"file";
+    NSString *ext = name.pathExtension.lowercaseString;
+    NSDictionary *mimes = @{@"pdf": @"application/pdf", @"zip": @"application/zip", @"rar": @"application/vnd.rar",
+                            @"txt": @"text/plain", @"md": @"text/markdown", @"json": @"application/json",
+                            @"doc": @"application/msword", @"xls": @"application/vnd.ms-excel",
+                            @"ppt": @"application/vnd.ms-powerpoint",
+                            @"docx": @"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            @"xlsx": @"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            @"pptx": @"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                            @"apk": @"application/vnd.android.package-archive"};
+    NSString *mime = mimes[ext] ?: @"application/octet-stream";
+    LGUploadHUD *hud = [LGUploadHUD showInView:self.view totalBytes:data.length];
+    __weak typeof(self) weakSelf = self;
+    LGUploadFileProgress(data, name, mime, ^(double value) {
+        [hud updateProgress:value];
+    }, ^(NSString *u) {
+        [hud finishSuccess:u.length > 0 message:(u.length ? @"文件已上传" : @"文件上传失败")];
+        if (!u.length) { return; }
+        NSDictionary *file = @{@"url": u, @"name": name, @"size": @(data.length), @"mime": mime};
+        [weakSelf sendContent:[NSString stringWithFormat:@"[文件] %@", name] type:@"file" extra:@{@"file": file}];
+    });
 }
 
 - (void)cardTapped {
@@ -14641,6 +14719,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.cardInitial.hidden = YES;
     cell.cardAvatar.image = nil;
     for (NSInteger tag = 8850; tag <= 8858; tag++) { [[cell.contentView viewWithTag:tag] setHidden:YES]; }
+    [cell.contentView viewWithTag:8870].hidden = YES;
     cell.bubble.layer.borderWidth = 0;
     cell.bubble.layer.cornerRadius = 16;
     cell.textLabel2.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
@@ -14753,6 +14832,8 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
             NSDictionary *c0 = [message[@"card"] isKindOfClass:[NSDictionary class]] ? message[@"card"] : nil;
             bubbleHeight = STR(c0[@"desc"]).length ? 121 : 105;
         }
+    } else if ([type isEqualToString:@"file"]) {
+        bubbleWidth = 236; bubbleHeight = 64;
     } else if ([type isEqualToString:@"sticker"]) {
         bubbleWidth = 96; bubbleHeight = 96;
     } else if ([type isEqualToString:@"image"] || [type isEqualToString:@"video"]) {
@@ -14865,6 +14946,69 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.textLabel2.font = [UIFont systemFontOfSize:54 weight:UIFontWeightRegular];
         cell.textLabel2.textAlignment = NSTextAlignmentCenter;
         cell.textLabel2.frame = CGRectMake(0, 4 + quoteH, bubbleWidth, bubbleHeight - 8);
+    } else if ([type isEqualToString:@"file"]) {
+        [cell hideUploadRing];
+        cell.textLabel2.hidden = YES;
+        NSDictionary *fd = [message[@"file"] isKindOfClass:[NSDictionary class]] ? message[@"file"] : nil;
+        NSString *fname = STR(fd[@"name"]);
+        if (!fname.length) { fname = @"文件"; }
+        long long fsize = [fd[@"size"] longLongValue];
+        NSString *fsizeText = fsize >= 1048576 ? [NSString stringWithFormat:@"%.1f MB", fsize / 1048576.0]
+                             : (fsize >= 1024 ? [NSString stringWithFormat:@"%.0f KB", fsize / 1024.0]
+                                              : [NSString stringWithFormat:@"%lld B", fsize]);
+        cell.bubble.backgroundColor = M3Container();
+        cell.bubble.layer.cornerRadius = 16;
+        cell.bubble.layer.borderWidth = 0.5;
+        cell.bubble.layer.borderColor = [M3Variant() colorWithAlphaComponent:0.18].CGColor;
+
+        UIView *box = [cell.contentView viewWithTag:8870];
+        if (!box) {
+            box = [[UIView alloc] initWithFrame:CGRectZero];
+            box.tag = 8870;
+            [cell.contentView addSubview:box];
+            UIView *ic = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 38, 38)];
+            ic.tag = 8871;
+            ic.backgroundColor = M3PrimaryContainer();
+            ic.layer.cornerRadius = 11;
+            ic.layer.cornerCurve = kCACornerCurveContinuous;
+            [box addSubview:ic];
+            UIImageView *ii = [[UIImageView alloc] initWithFrame:CGRectMake(9, 9, 20, 20)];
+            ii.image = LGIconImage(@"doc.fill", 19);
+            ii.tintColor = M3Primary();
+            ii.contentMode = UIViewContentModeScaleAspectFit;
+            [ic addSubview:ii];
+            UILabel *nm = LBL(CGRectZero, @"", 13.5, UIFontWeightMedium, M3OnSurface());
+            nm.tag = 8872;
+            nm.lineBreakMode = NSLineBreakByTruncatingMiddle;
+            [box addSubview:nm];
+            UILabel *sz = LBL(CGRectZero, @"", 11, UIFontWeightRegular, M3Variant());
+            sz.tag = 8873;
+            [box addSubview:sz];
+            UIImageView *ch = [[UIImageView alloc] initWithFrame:CGRectZero];
+            ch.image = LGIconImage(@"arrow.down.circle", 20);
+            ch.tintColor = M3Primary();
+            ch.contentMode = UIViewContentModeScaleAspectFit;
+            ch.tag = 8874;
+            [box addSubview:ch];
+            UIControl *hit = [[UIControl alloc] initWithFrame:CGRectZero];
+            hit.tag = 8876;
+            [hit addTarget:cell action:@selector(fileHit:) forControlEvents:UIControlEventTouchUpInside];
+            [box addSubview:hit];
+        }
+        box.hidden = NO;
+        box.frame = CGRectMake(x, bubbleY, bubbleWidth, bubbleH);
+        [box viewWithTag:8871].frame = CGRectMake(13, (bubbleH - 38) / 2, 38, 38);
+        UILabel *nm = (UILabel *)[box viewWithTag:8872];
+        nm.text = fname;
+        nm.frame = CGRectMake(61, (bubbleH - 34) / 2, bubbleWidth - 61 - 38, 18);
+        UILabel *sz = (UILabel *)[box viewWithTag:8873];
+        sz.text = fsizeText;
+        sz.frame = CGRectMake(61, (bubbleH - 34) / 2 + 17, bubbleWidth - 61 - 38, 14);
+        [box viewWithTag:8874].frame = CGRectMake(bubbleWidth - 32, (bubbleH - 20) / 2, 20, 20);
+        [box viewWithTag:8876].frame = box.bounds;
+        [cell.contentView bringSubviewToFront:box];
+        cell.onFileTap = nil;
+        cell.filePayload = fd;
     } else if ([type isEqualToString:@"sticker"] || [type isEqualToString:@"image"] || [type isEqualToString:@"video"]) {
         cell.textLabel2.hidden = YES;
         cell.mediaView.hidden = NO;
@@ -18803,6 +18947,74 @@ static void LGRequestReload(void) {
 }
 
 #pragma mark - 界面美化（底栏样式）
+
+#pragma mark - 外观页
+
+@interface LGAppearancePageController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *table;
+@end
+
+@implementation LGAppearancePageController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    LGAddHeader(self, self, @"外观");
+    CGFloat w = self.view.bounds.size.width;
+    self.table = LGAddTable(self, self, CGRectMake(0, 100, w, self.view.bounds.size.height - 100));
+    self.table.rowHeight = 64;
+    self.table.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
+
+}
+
+- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 3; }
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"themeRow"];
+    if (!cell) { cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"themeRow"]; }
+    NSArray *names = @[@"跟随系统", @"浅色", @"深色"];
+    NSArray *descs = @[@"系统开深色时才深色", @"始终浅色界面", @"始终深色界面"];
+    NSInteger theme = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
+    cell.backgroundColor = M3Container();
+    cell.textLabel.text = names[indexPath.row];
+    cell.textLabel.textColor = M3OnSurface();
+    cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    cell.detailTextLabel.text = descs[indexPath.row];
+    cell.detailTextLabel.textColor = M3Variant();
+    cell.detailTextLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    cell.accessoryType = (theme == indexPath.row) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.tintColor = M3Primary();
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSInteger theme = indexPath.row;
+    [[NSUserDefaults standardUserDefaults] setInteger:theme forKey:@"lg.theme"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    UIUserInterfaceStyle style = (theme == 2) ? UIUserInterfaceStyleDark
+                                : (theme == 1 ? UIUserInterfaceStyleLight : UIUserInterfaceStyleUnspecified);
+    NSMutableArray *wins = [NSMutableArray array];
+    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) { continue; }
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) { [wins addObject:w]; }
+    }
+    for (UIWindow *window in [UIApplication sharedApplication].windows) {
+        if (![wins containsObject:window]) { [wins addObject:window]; }
+    }
+    for (UIWindow *window in wins) {
+        [UIView transitionWithView:window duration:0.24 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
+            window.overrideUserInterfaceStyle = style;
+            [window setNeedsDisplay];
+        } completion:nil];
+    }
+    [tableView reloadData];
+    LGToast(indexPath.row == 0 ? @"已跟随系统" : (indexPath.row == 1 ? @"已切换浅色" : @"已切换深色"));
+}
+
+@end
 
 @implementation AppearanceViewController
 
