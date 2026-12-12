@@ -2801,6 +2801,17 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     }
     x = mine ? (width - rightPad - bubbleWidth) : 56;
     cell.bubble.frame = CGRectMake(x, bubbleY, bubbleWidth, bubbleH);
+    if (LGKawaiiOn()) {
+        UIView *peek = [cell.contentView viewWithTag:7703];
+        if (!peek) {
+            peek = LGKawaiiPeekView(@"kw_act_usagi.png", 26);
+            peek.tag = 7703;
+            [cell.contentView addSubview:peek];
+        }
+        UIImageView *face = (UIImageView *)[peek viewWithTag:7704];
+        face.image = LGKawaiiImage(mine ? @"kw_act_chii.png" : @"kw_act_usagi.png");
+        peek.frame = CGRectMake(mine ? x + bubbleWidth - 30 : x + 6, bubbleY - 15, 26, 16);
+    }
     if (quote) {
         cell.quoteView.hidden = NO;
         cell.quoteView.backgroundColor = mine ? [[UIColor whiteColor] colorWithAlphaComponent:0.20]
@@ -3309,6 +3320,7 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
                 NSString *sid = STR(json[@"id"]);
                 if (sid.length) { message[@"id"] = sid; }
                 message[@"metatext"] = LGTimeText([message[@"ts"] doubleValue]);
+                LGKawaiiSound(@"kw_send");
             }
             [[LGChatStore shared] save];
             [self_ reloadMessages];

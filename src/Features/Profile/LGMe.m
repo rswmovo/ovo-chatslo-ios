@@ -16,8 +16,18 @@
         self.coins = 0;
         self.opaque = NO;
         self.contentMode = UIViewContentModeRedraw;
+        if (LGKawaiiOn()) {
+            UIView *peek = LGKawaiiPeekView(@"kw_act_usagi.png", 30);
+            if (peek) { peek.tag = 7701; [self addSubview:peek]; }
+        }
     }
     return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    UIView *peek = [self viewWithTag:7701];
+    if (peek) { peek.frame = CGRectMake(self.bounds.size.width - 32, 5, 30, 19); }
 }
 
 - (void)setCoins:(NSInteger)coins { _coins = coins; [self setNeedsDisplay]; }
@@ -599,12 +609,12 @@
     NSMutableArray *items = [@[
         @{@"title": @"我的资料", @"desc": @"昵称、头像、签名", @"symbol": @"person.crop.circle", @"cls": @"ProfileEditViewController"},
         @{@"title": @"好友", @"desc": @"添加好友与新的好友请求", @"symbol": @"person.2.fill", @"cls": @"AddFriendViewController"},
-        @{@"title": @"多账号管理", @"desc": @"切换、添加、移除账号", @"symbol": @"person.2.crop.square.stack", @"cls": @"LGAccountsViewController"},
         @{@"title": @"每日签到", @"desc": @"签到与排行榜", @"symbol": @"checkmark.seal", @"cls": @"CheckinViewController"},
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
         @{@"title": @"黑名单", @"desc": @"屏蔽与解除", @"symbol": @"hand.raised", @"cls": @"BlockListViewController"},
         @{@"title": @"外观", @"desc": (LGConceptUIEnabled() ? @"概念版 · 炫彩深色" : @"浅色 / 深色 / 跟随系统"), @"symbol": @"circle.lefthalf.filled", @"cls": @"LGAppearancePageController"},
         @{@"title": @"更换字体", @"desc": @"上传字体文件并全局切换", @"symbol": @"textformat.size", @"cls": @"FontSettingsViewController"},
+        @{@"title": @"吉伊卡哇音效", @"desc": (LGKawaiiOn() ? (LGKawaiiSoundEnabled() ? @"当前：开启，点这里切换" : @"当前：关闭，点这里切换") : @"当前皮肤没有音效"), @"symbol": @"speaker.wave.2", @"cls": @"LGKawaiiSoundSettingsViewController"},
         @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群", @"symbol": @"info.circle", @"cls": @"AboutViewController"},
         @{@"title": @"自动更新", @"desc": @"从 GitHub 检查并下载新版本", @"symbol": @"arrow.triangle.2.circlepath", @"cls": @"LGUpdateViewController"},
         @{@"title": @"相册与存储空间", @"desc": @"查看占用、清理缓存与聊天记录", @"symbol": @"internaldrive", @"cls": @"StorageViewController"},
@@ -657,6 +667,57 @@
     [LGSession clear];
     if (self.onLogout) { self.onLogout(); }
     [LGAPI post:@"/logout" body:@{} completion:^(NSDictionary *json, NSError *error) { }];
+}
+
+@end
+
+
+#pragma mark - 吉伊卡哇音效开关
+
+@interface LGKawaiiSoundSettingsViewController : UIViewController
+@end
+
+@implementation LGKawaiiSoundSettingsViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    LGAddHeader(self, self, @"吉伊卡哇音效");
+    CGFloat w = self.view.bounds.size.width;
+
+    UILabel *tip = LBL(CGRectMake(16, 104, w - 32, 44),
+                       @"点按钮、发消息、投币、签到的时候要不要出声音。关掉就全程安静。",
+                       12, UIFontWeightRegular, M3Variant());
+    tip.numberOfLines = 0;
+    [self.view addSubview:tip];
+
+    UISwitch *toggle = [[UISwitch alloc] initWithFrame:CGRectMake(w - 16 - 51, 160, 51, 31)];
+    toggle.onTintColor = M3Primary();
+    toggle.on = LGKawaiiSoundEnabled();
+    toggle.enabled = LGKawaiiOn();
+    [toggle addTarget:self action:@selector(toggled:) forControlEvents:UIControlEventValueChanged];
+    [self.view addSubview:toggle];
+
+    UILabel *label = LBL(CGRectMake(16, 160, w - 92, 31), @"音效", 16, UIFontWeightMedium, M3OnSurface());
+    label.center = CGPointMake(label.center.x, toggle.center.y);
+    [self.view addSubview:label];
+
+    UILabel *state = LBL(CGRectMake(16, 200, w - 32, 20),
+                         toggle.on ? @"已开启" : @"已关闭", 12, UIFontWeightRegular, M3Variant());
+    state.tag = 7711;
+    [self.view addSubview:state];
+
+    if (!LGKawaiiOn()) {
+        toggle.on = NO;
+        state.text = @"当前不是吉伊卡哇皮肤，音效不生效";
+    }
+}
+
+- (void)toggled:(UISwitch *)sender {
+    LGKawaiiSoundSet(sender.isOn);
+    UILabel *state = (UILabel *)[self.view viewWithTag:7711];
+    state.text = sender.isOn ? @"已开启" : @"已关闭";
+    if (sender.isOn) { LGKawaiiSound(@"kw_click"); }
 }
 
 @end

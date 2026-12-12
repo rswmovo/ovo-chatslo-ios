@@ -6,6 +6,21 @@
 	<string>zh_CN</string>
 	<key>CFBundleDisplayName</key>
 	<string>ovo-chatslo 吉伊卡哇版</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Image</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.image</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>LiquidGlass</string>
 	<key>CFBundleIcons</key>
@@ -31,7 +46,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.0.5</string>
+	<string>3.0.6</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
 		<string>iPhoneOS</string>
@@ -48,24 +63,12 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>405</string>
-	<key>LSApplicationQueriesSchemes</key>
-	<array>
-		<string>mqqapi</string>
-		<string>mqq</string>
-		<string>mqqopensdkapiV2</string>
-		<string>mqqopensdkapiV3</string>
-		<string>mqqwpa</string>
-		<string>mqzone</string>
-		<string>wtloginmqq2</string>
-	</array>
-	<key>UIAppFonts</key>
-	<array>
-		<string>zk.ttf</string>
-	</array>
+	<string>406</string>
 	<key>LGKawaiiUI</key>
 	<true/>
 	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>MinimumOSVersion</key>
 	<string>14.0</string>
@@ -84,6 +87,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>视频通话需要使用摄像头</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>用于应用锁，验证是你本人在打开 OVO</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>语音通话需要使用麦克风</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
@@ -92,6 +97,29 @@
 	<string>用于选择头像、群头像和聊天图片</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>把语音消息转成文字</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>zk.ttf</string>
+	</array>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>message.fill</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>聊天</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.local.lumavideo.chat</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>sparkles</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>AI 对话</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.local.lumavideo.ai</string>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
@@ -101,6 +129,8 @@
 		<integer>1</integer>
 		<integer>2</integer>
 	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>

@@ -1330,6 +1330,8 @@ UIStatusBarStyle LGAuthStatusBar(UIViewController *vc) {
     scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:scroll];
 
+    if (LGKawaiiOn()) { [self lgAddKawaiiWelcome:w height:h]; }
+
     CGFloat y = 62;
 
     /* 应用图标：圆角方块 + 底部名字条 */
@@ -1668,6 +1670,37 @@ UIStatusBarStyle LGAuthStatusBar(UIViewController *vc) {
     window.rootViewController = main;
     [UIView transitionWithView:window duration:0.35 options:UIViewAnimationOptionTransitionCrossDissolve
                     animations:^{ [window makeKeyAndVisible]; } completion:nil];
+}
+
+
+- (void)lgAddKawaiiWelcome:(CGFloat)w height:(CGFloat)h {
+    NSArray *names = @[@"kw_act_chii.png", @"kw_act_usagi.png", @"kw_act_hachi.png"];
+    NSArray *sizes = @[@58, @52, @46];
+    NSArray *points = @[[NSValue valueWithCGPoint:CGPointMake(14, 86)],
+                        [NSValue valueWithCGPoint:CGPointMake(w - 74, 96)],
+                        [NSValue valueWithCGPoint:CGPointMake(w - 62, h - 132)]];
+    for (NSInteger i = 0; i < names.count; i++) {
+        UIImage *image = LGKawaiiImage(names[i]);
+        if (!image) { continue; }
+        CGFloat side = [sizes[i] doubleValue];
+        CGPoint origin = [points[i] CGPointValue];
+        UIImageView *view = [[UIImageView alloc] initWithImage:image];
+        view.frame = CGRectMake(origin.x, origin.y, side, side);
+        view.contentMode = UIViewContentModeScaleAspectFit;
+        view.userInteractionEnabled = NO;
+        view.alpha = 0.95;
+        [self.view addSubview:view];
+
+        CABasicAnimation *bob = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+        bob.fromValue = @(0);
+        bob.toValue = @(i % 2 ? 6 : -6);
+        bob.duration = 1.5 + 0.3 * i;
+        bob.autoreverses = YES;
+        bob.repeatCount = HUGE_VALF;
+        bob.beginTime = CACurrentMediaTime() + 0.2 * i;
+        bob.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [view.layer addAnimation:bob forKey:@"kawaiiWelcome"];
+    }
 }
 
 @end
