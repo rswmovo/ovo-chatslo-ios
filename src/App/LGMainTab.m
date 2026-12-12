@@ -213,6 +213,214 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
 
 @implementation LGBar
 
+BOOL LGConceptUIEnabled(void) {
+    id flag = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"LGConceptUI"];
+    if ([flag isKindOfClass:[NSNumber class]]) { return [flag boolValue]; }
+    if ([flag isKindOfClass:[NSString class]]) { return [flag boolValue]; }
+    return NO;
+}
+
++ (NSArray *)lgConceptColors {
+    /* 首尾同色，conic 旋转时不会出现断层 */
+    return @[(__bridge id)[UIColor colorWithRed:1.00 green:0.30 blue:0.43 alpha:1].CGColor,
+             (__bridge id)[UIColor colorWithRed:1.00 green:0.52 blue:0.20 alpha:1].CGColor,
+             (__bridge id)[UIColor colorWithRed:1.00 green:0.87 blue:0.30 alpha:1].CGColor,
+             (__bridge id)[UIColor colorWithRed:0.34 green:0.94 blue:0.62 alpha:1].CGColor,
+             (__bridge id)[UIColor colorWithRed:0.26 green:0.74 blue:1.00 alpha:1].CGColor,
+             (__bridge id)[UIColor colorWithRed:0.56 green:0.42 blue:1.00 alpha:1].CGColor,
+             (__bridge id)[UIColor colorWithRed:1.00 green:0.30 blue:0.43 alpha:1].CGColor];
+}
+
+/* 一圈会转的炫彩描边；mask 挂在容器上，旋转只动渐变，描边位置不跑 */
+- (UIView *)lgConceptRingWithWidth:(CGFloat)lineWidth alpha:(CGFloat)alpha {
+    UIView *ring = [[UIView alloc] initWithFrame:self.bounds];
+    ring.userInteractionEnabled = NO;
+    ring.backgroundColor = [UIColor clearColor];
+    ring.alpha = alpha;
+
+    CAShapeLayer *mask = [CAShapeLayer layer];
+    mask.fillColor = [UIColor clearColor].CGColor;
+    mask.strokeColor = [UIColor whiteColor].CGColor;
+    mask.lineWidth = lineWidth;
+    mask.lineCap = kCALineCapRound;
+    ring.layer.mask = mask;
+
+    CAGradientLayer *gradient = [CAGradientLayer layer];
+    gradient.type = kCAGradientLayerConic;
+    gradient.colors = [LGBar lgConceptColors];
+    gradient.locations = @[@0, @0.17, @0.34, @0.5, @0.66, @0.83, @1];
+    gradient.startPoint = CGPointMake(0.5, 0.5);
+    gradient.endPoint = CGPointMake(0.5, 0.0);
+    gradient.frame = self.bounds;
+    [ring.layer addSublayer:gradient];
+
+    CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    spin.fromValue = @0;
+    spin.toValue = @(M_PI * 2);
+    spin.duration = (lineWidth > 6 ? 9.0 : 6.0);
+    spin.repeatCount = HUGE_VALF;
+    spin.removedOnCompletion = NO;
+    [gradient addAnimation:spin forKey:@"conceptSpin"];
+
+    [self insertSubview:ring atIndex:0];
+    if (lineWidth > 6) {
+        self.conceptHalo = ring; self.conceptHaloGradient = gradient; self.conceptHaloMask = mask;
+    } else {
+        self.conceptRing = ring; self.conceptRingGradient = gradient; self.conceptRingMask = mask;
+    }
+    return ring;
+}
+
+- (void)lgEnableConceptGlow {
+    if (self.conceptOn) { return; }
+    self.conceptOn = YES;
+
+    self.layer.cornerRadius = 30;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.layer.masksToBounds = NO;
+    self.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.86];
+    self.blurView.hidden = YES;
+
+    /* 外发光：宽描边低透明度 */
+    [self lgConceptRingWithWidth:18 alpha:0.42];
+    /* 内亮线 */
+    [self lgConceptRingWithWidth:2 alpha:1.0];
+
+    /* 流光：一条斜向高光从左扫到右，被圆角矩形裁掉 */
+    UIView *sheen = [[UIView alloc] initWithFrame:self.bounds];
+    sheen.userInteractionEnabled = NO;
+    sheen.backgroundColor = [UIColor clearColor];
+    CAShapeLayer *sheenMask = [CAShapeLayer layer];
+    sheenMask.fillColor = [UIColor whiteColor].CGColor;
+    sheen.layer.mask = sheenMask;
+    CAGradientLayer *sweep = [CAGradientLayer layer];
+    sweep.colors = @[(__bridge id)[UIColor colorWithWhite:1 alpha:0].CGColor,
+                     (__bridge id)[UIColor colorWithWhite:1 alpha:0.30].CGColor,
+                     (__bridge id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+    sweep.locations = @[@0, @0.5, @1];
+    sweep.startPoint = CGPointMake(0, 0.1);
+    sweep.endPoint = CGPointMake(1, 0.9);
+    sweep.frame = CGRectMake(-self.bounds.size.width * 0.7, 0, self.bounds.size.width * 0.7, self.bounds.size.height);
+    [sheen.layer addSublayer:sweep];
+    NSUInteger insertAt = self.items.count ? [self.subviews indexOfObject:self.items.firstObject] : 1;
+    if (insertAt == NSNotFound) { insertAt = 1; }
+    [self insertSubview:sheen atIndex:MIN(insertAt, self.subviews.count)];
+    self.conceptSheen = sheen;
+    self.conceptSheenGradient = sweep;
+    self.conceptSheenMask = sheenMask;
+
+    CABasicAnimation *sweepMove = [CABasicAnimation animationWithKeyPath:@"position.x"];
+    sweepMove.fromValue = @(-self.bounds.size.width * 0.35);
+    sweepMove.toValue = @(self.bounds.size.width * 1.35);
+    sweepMove.duration = 4.6;
+    sweepMove.repeatCount = HUGE_VALF;
+    sweepMove.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [sweep addAnimation:sweepMove forKey:@"conceptSweep"];
+
+    /* 每个按钮一枚跟随的炫彩光斑 */
+    for (UIView *item in self.items) {
+        UIView *glow = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 44, 44)];
+        glow.tag = 102;
+        glow.userInteractionEnabled = NO;
+        glow.backgroundColor = [UIColor clearColor];
+        glow.alpha = 0;
+        glow.layer.cornerRadius = 22;
+        CAGradientLayer *gg = [CAGradientLayer layer];
+        gg.type = kCAGradientLayerConic;
+        gg.colors = [LGBar lgConceptColors];
+        gg.startPoint = CGPointMake(0.5, 0.5);
+        gg.endPoint = CGPointMake(0.5, 0);
+        gg.frame = glow.bounds;
+        gg.cornerRadius = 22;
+        gg.masksToBounds = YES;
+        [glow.layer addSublayer:gg];
+        CABasicAnimation *gspin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        gspin.fromValue = @0; gspin.toValue = @(M_PI * 2);
+        gspin.duration = 5.0; gspin.repeatCount = HUGE_VALF;
+        [gg addAnimation:gspin forKey:@"conceptItemSpin"];
+        [item insertSubview:glow atIndex:0];
+    }
+
+    /* 选中指示器改成炫彩胶囊 */
+    self.indicator.backgroundColor = [UIColor clearColor];
+    CAGradientLayer *pill = [CAGradientLayer layer];
+    pill.type = kCAGradientLayerConic;
+    pill.colors = [LGBar lgConceptColors];
+    pill.startPoint = CGPointMake(0.5, 0.5);
+    pill.endPoint = CGPointMake(0.5, 0);
+    pill.cornerRadius = 22;
+    pill.opacity = 0.55;
+    pill.frame = self.indicator.bounds;
+    pill.name = @"conceptPill";
+    [self.indicator.layer addSublayer:pill];
+    self.indicator.layer.shadowColor = [UIColor colorWithRed:0.6 green:0.4 blue:1 alpha:1].CGColor;
+    self.indicator.layer.shadowOpacity = 0.55;
+    self.indicator.layer.shadowRadius = 12;
+    self.indicator.layer.shadowOffset = CGSizeZero;
+    self.indicator.clipsToBounds = NO;
+
+    [self setNeedsLayout];
+}
+
+- (void)lgLayoutConceptLayers {
+    if (!self.conceptOn) { return; }
+    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+    CGFloat radius = self.layer.cornerRadius;
+
+    for (UIView *ring in @[self.conceptHalo ?: [NSNull null], self.conceptRing ?: [NSNull null]]) {
+        if (![ring isKindOfClass:[UIView class]]) { continue; }
+        ring.frame = self.bounds;
+    }
+    if (self.conceptHalo) {
+        CAShapeLayer *m = self.conceptHaloMask;
+        CGFloat inset = m.lineWidth / 2.0;
+        m.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds, inset, inset)
+                                           cornerRadius:MAX(6, radius - inset)].CGPath;
+        m.frame = self.bounds;
+        self.conceptHaloGradient.frame = self.bounds;
+    }
+    if (self.conceptRing) {
+        CAShapeLayer *m = self.conceptRingMask;
+        CGFloat inset = m.lineWidth / 2.0;
+        m.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds, inset, inset)
+                                           cornerRadius:MAX(6, radius - inset)].CGPath;
+        m.frame = self.bounds;
+        self.conceptRingGradient.frame = self.bounds;
+    }
+    if (self.conceptSheen) {
+        self.conceptSheen.frame = self.bounds;
+        self.conceptSheenMask.path = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:radius].CGPath;
+        if (!self.conceptSheenGradient.animationKeys.count) {
+            CGFloat sw = w * 0.7;
+            self.conceptSheenGradient.frame = CGRectMake(-sw, 0, sw, h);
+            CABasicAnimation *sweepMove = [CABasicAnimation animationWithKeyPath:@"position.x"];
+            sweepMove.fromValue = @(-sw * 0.5);
+            sweepMove.toValue = @(w + sw);
+            sweepMove.duration = 4.6;
+            sweepMove.repeatCount = HUGE_VALF;
+            sweepMove.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+            [self.conceptSheenGradient addAnimation:sweepMove forKey:@"conceptSweep"];
+        }
+    }
+    for (UIView *item in self.items) {
+        UIView *glow = [item viewWithTag:102];
+        if (!glow) { continue; }
+        glow.frame = CGRectMake((CGRectGetWidth(item.bounds) - 44) / 2, 2, 44, 44);
+        glow.layer.cornerRadius = 22;
+    }
+    /* 指示器的渐变跟着胶囊尺寸走 */
+    for (CALayer *sub in self.indicator.layer.sublayers) {
+        if ([sub isKindOfClass:[CAGradientLayer class]] && [sub.name isEqualToString:@"conceptPill"]) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            sub.frame = self.indicator.bounds;
+            sub.cornerRadius = CGRectGetHeight(self.indicator.bounds) / 2;
+            [CATransaction commit];
+        }
+    }
+}
+
+
 - (instancetype)initWithTitles:(NSArray *)titles symbols:(NSArray *)symbols {
     self = [super initWithFrame:CGRectZero];
     if (!self) { return nil; }
@@ -253,6 +461,7 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
 
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
     _selectedIndex = 0;
+    if (LGConceptUIEnabled()) { [self lgEnableConceptGlow]; }
     return self;
 }
 
@@ -413,6 +622,16 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
     }
     self.selectedIndex = self.selectedIndex;
     [self setNeedsLayout];
+    if (self.conceptOn) {
+        /* 概念版：不跟随设置里的底栏样式，光效优先 */
+        self.blurView.hidden = YES;
+        self.glassHost.hidden = YES;
+        self.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.86];
+        self.layer.borderWidth = 0;
+        self.layer.shadowOpacity = 0.45;
+        self.layer.shadowRadius = 18;
+        self.indicator.hidden = NO;
+    }
     [self layoutIfNeeded];
     } @catch (__unused NSException *exception) {
         self.blurView.hidden = NO;
@@ -489,6 +708,7 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
         self.indicator.frame = CGRectMake(slot * self.selectedIndex + 8, 7, slot - 16, self.bounds.size.height - 14);
     }
     self.indicator.alpha = 0.9;
+    [self lgLayoutConceptLayers];
     if (self.dot && !self.dot.hidden) {
         NSInteger index = MIN(self.badgeIndex, (NSInteger)self.items.count - 1);
         UIView *item = self.items[index];
@@ -498,8 +718,19 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
 
 - (void)setSelectedIndex:(NSInteger)index animated:(BOOL)animated {
     if (index < 0 || index >= (NSInteger)self.items.count) { return; }
+    NSInteger previous = _selectedIndex;
     _selectedIndex = index;
     [self refreshColors];
+    if (self.conceptOn && previous != index && index < (NSInteger)self.items.count) {
+        UIView *glow = [self.items[index] viewWithTag:102];
+        if (glow) {
+            glow.transform = CGAffineTransformMakeScale(0.6, 0.6);
+            [UIView animateWithDuration:0.5 delay:0 usingSpringWithDamping:0.55 initialSpringVelocity:0.6
+                                 options:UIViewAnimationOptionCurveEaseOut animations:^{
+                glow.transform = CGAffineTransformIdentity;
+            } completion:nil];
+        }
+    }
     CGFloat slot = self.bounds.size.width / self.items.count;
     CGRect target;
     if (self.style == 3) { target = CGRectMake(slot * index + slot / 2 - 12, self.bounds.size.height - 5, 24, 3); }
@@ -523,6 +754,26 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
         UILabel *label = [item viewWithTag:101];
         BOOL on = ((NSInteger)i == self.selectedIndex);
         UIColor *tint = on ? M3Primary() : M3Variant();
+        if (self.conceptOn) {
+            /* 炫彩版：选中白字白图标，光斑在背后转，颜色交给光 */
+            tint = on ? [UIColor whiteColor] : [M3Variant() colorWithAlphaComponent:0.75];
+            UIView *glow = [item viewWithTag:102];
+            if (glow) {
+                glow.alpha = on ? 0.9 : 0.0;
+                if (on) {
+                    if (![glow.layer animationForKey:@"conceptBreath"]) {
+                        CABasicAnimation *breath = [CABasicAnimation animationWithKeyPath:@"opacity"];
+                        breath.fromValue = @0.72f; breath.toValue = @1.0f;
+                        breath.duration = 1.9;
+                        breath.autoreverses = YES;
+                        breath.repeatCount = HUGE_VALF;
+                        [glow.layer addAnimation:breath forKey:@"conceptBreath"];
+                    }
+                } else {
+                    [glow.layer removeAnimationForKey:@"conceptBreath"];
+                }
+            }
+        }
         icon.tintColor = tint;
         label.textColor = tint;
         if (self.style == 8) {

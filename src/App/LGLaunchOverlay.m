@@ -254,6 +254,7 @@
 
 - (void)switchTo:(NSInteger)index {
     NSArray *pages = @[self.chatNav, self.contactsNav, self.meNav];
+    UIViewController *previous = self.current;
     /* 关键：切 tab 只切显示，不销毁也不重建页面，视频播放器与已下载内容都保留 */
     for (UIViewController *page in pages) {
         if (page.view.superview != self.container || !page.parentViewController) {
@@ -273,6 +274,17 @@
     self.bar.hidden = (nav && nav.viewControllers.count > 1);
     if (nav) { nav.view.frame = self.container.bounds; }
 
+    /* 概念版：切页时淡入 + 轻微上浮，跟着底栏的光走 */
+    if (self.bar.conceptOn && previous && previous != target && target.view) {
+        UIView *incoming = target.view;
+        incoming.alpha = 0;
+        incoming.transform = CGAffineTransformMakeScale(0.988, 0.988);
+        [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:0.92 initialSpringVelocity:0.35
+                             options:UIViewAnimationOptionCurveEaseOut animations:^{
+            incoming.alpha = 1;
+            incoming.transform = CGAffineTransformIdentity;
+        } completion:nil];
+    }
 }
 
 - (void)checkVacc {
