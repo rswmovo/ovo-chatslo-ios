@@ -556,6 +556,71 @@ static void LGChatResetAll(void);
 
 @end
 
+/* 多账号：本地保存多份登录态，切换时把选中那份写回 lg.token / lg.user */
+@interface LGAccountStore : NSObject
++ (NSArray *)accounts;
++ (void)rememberCurrent;
++ (void)activateToken:(NSString *)token;
++ (void)removeToken:(NSString *)token;
+@end
+
+@implementation LGAccountStore
+
++ (NSArray *)accounts {
+    NSData *data = [[NSUserDefaults standardUserDefaults] dataForKey:@"lg.accounts"];
+    id list = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    return [list isKindOfClass:[NSArray class]] ? list : @[];
+}
+
++ (void)write:(NSArray *)list {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
+    [[NSUserDefaults standardUserDefaults] setObject:data forKey:@"lg.accounts"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
++ (void)rememberCurrent {
+    NSString *token = [LGSession token];
+    if (!token.length) { return; }
+    NSDictionary *user = [LGSession user];
+    NSMutableArray *list = [[self accounts] mutableCopy];
+    NSMutableDictionary *entry = @{@"token": token,
+                                   @"uid": STR(user[@"id"]) ?: @"",
+                                   @"name": STR(user[@"name"]) ?: @"未命名",
+                                   @"avatar": STR(user[@"avatar"]) ?: @""}.mutableCopy;
+    BOOL hit = NO;
+    for (NSUInteger i = 0; i < list.count; i++) {
+        if (![STR(list[i][@"token"]) isEqualToString:token]) { continue; }
+        /* 老记录缺字段时用最新的补上 */
+        [list[i] enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) {
+            if ([(NSString *)v length]) { entry[k] = v; }
+        }];
+        list[i] = entry; hit = YES; break;
+    }
+    if (!hit) { [list insertObject:entry atIndex:0]; }
+    [self write:list];
+}
+
++ (void)activateToken:(NSString *)token {
+    if (!token.length) { return; }
+    for (NSDictionary *acc in [self accounts]) {
+        if (![STR(acc[@"token"]) isEqualToString:token]) { continue; }
+        NSDictionary *user = @{@"id": STR(acc[@"uid"]) ?: @"", @"name": STR(acc[@"name"]) ?: @"", @"avatar": STR(acc[@"avatar"]) ?: @""};
+        [LGSession saveToken:token user:user];
+        return;
+    }
+}
+
++ (void)removeToken:(NSString *)token {
+    NSMutableArray *list = [[self accounts] mutableCopy];
+    NSMutableArray *keep = [NSMutableArray array];
+    for (NSDictionary *acc in list) {
+        if (![STR(acc[@"token"]) isEqualToString:token]) { [keep addObject:acc]; }
+    }
+    [self write:keep];
+}
+
+@end
+
 #pragma mark - 反爬挑战桥（/aes.js · 加速乐 __jsl_clearance）
 
 static NSString *kChallengeCookie = nil;
@@ -6162,7 +6227,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
 
     NSArray *items = [self featureItems];
     NSDictionary *groupOf = @{
-        @"我的资料": @"账号", @"好友": @"账号",
+        @"我的资料": @"账号", @"好友": @"账号", @"多账号管理": @"账号",
         @"每日签到": @"互动", @"公告": @"互动", @"黑名单": @"互动",
         @"外观": @"外观与数据",
         @"更换字体": @"外观与数据", @"相册与存储空间": @"外观与数据",
@@ -6240,6 +6305,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
     NSMutableArray *items = [@[
         @{@"title": @"我的资料", @"desc": @"昵称、头像、签名", @"symbol": @"person.crop.circle", @"cls": @"ProfileEditViewController"},
         @{@"title": @"好友", @"desc": @"添加好友与新的好友请求", @"symbol": @"person.2.fill", @"cls": @"AddFriendViewController"},
+        @{@"title": @"多账号管理", @"desc": @"切换、添加、移除账号", @"symbol": @"person.2.crop.square.stack", @"cls": @"LGAccountsViewController"},
         @{@"title": @"每日签到", @"desc": @"签到与排行榜", @"symbol": @"checkmark.seal", @"cls": @"CheckinViewController"},
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
         @{@"title": @"黑名单", @"desc": @"屏蔽与解除", @"symbol": @"hand.raised", @"cls": @"BlockListViewController"},
@@ -18760,24 +18826,134 @@ static void LGGroupPrefetch(NSInteger gid) {
 
 #pragma mark - 修改密码
 
-@implementation ChangePasswordViewController
+@implementation ChangePasswordViewController {
+    UITextField *_confirmField;
+    UIView *_strengthBar;
+    UIView *_strengthFill;
+    UILabel *_strengthLabel;
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
     LGAddHeader(self, self, @"修改密码");
     CGFloat w = self.view.bounds.size.width;
-    self.oldField = FIELD(CGRectMake(16, 110, w - 32, 44), @"原密码", YES);
-    [self.view addSubview:self.oldField];
-    self.freshField = FIELD(CGRectMake(16, 166, w - 32, 44), @"新密码", YES);
-    [self.view addSubview:self.freshField];
-    [self.view addSubview:FILLED(CGRectMake(16, 230, w - 32, 48), @"保存", self, @selector(saveTapped))];
+    CGFloat h = self.view.bounds.size.height;
+    UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 96, w, h - 96)];
+    scroll.showsVerticalScrollIndicator = NO;
+    scroll.contentInset = UIEdgeInsetsMake(0, 0, 40, 0);
+    [self.view addSubview:scroll];
+    LGAttachKeyboardScroll(scroll, self);
+
+    CGFloat y = 8;
+    UILabel *hint = LBL(CGRectMake(24, y, w - 48, 18), @"修改成功后当前账号会自动退出登录", 12, UIFontWeightRegular, M3Variant());
+    [scroll addSubview:hint];
+    y += 26;
+
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, y, w - 32, 0)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 20;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.clipsToBounds = YES;
+    [scroll addSubview:card];
+
+    CGFloat cardW = w - 32;
+    CGFloat cy = 14;
+    self.oldField = [self fieldWithTitle:@"原密码" placeholder:@"请输入当前密码" top:cy width:cardW card:card];
+    cy += 76;
+    UIView *line1 = [[UIView alloc] initWithFrame:CGRectMake(16, cy - 14, cardW - 32, 0.5)];
+    line1.backgroundColor = [M3Variant() colorWithAlphaComponent:0.14];
+    [card addSubview:line1];
+    self.freshField = [self fieldWithTitle:@"新密码" placeholder:@"至少 6 位" top:cy width:cardW card:card];
+    cy += 76;
+    UIView *line2 = [[UIView alloc] initWithFrame:CGRectMake(16, cy - 14, cardW - 32, 0.5)];
+    line2.backgroundColor = [M3Variant() colorWithAlphaComponent:0.14];
+    [card addSubview:line2];
+    _confirmField = [self fieldWithTitle:@"确认新密码" placeholder:@"再输入一次" top:cy width:cardW card:card];
+    cy += 70;
+    card.frame = CGRectMake(16, y, cardW, cy);
+    y += cy + 18;
+
+    /* 强度条：三段，按长度与字符种类点亮 */
+    _strengthBar = [[UIView alloc] initWithFrame:CGRectMake(24, y, w - 48, 4)];
+    _strengthBar.backgroundColor = M3High();
+    _strengthBar.layer.cornerRadius = 2;
+    [scroll addSubview:_strengthBar];
+    _strengthFill = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 4)];
+    _strengthFill.layer.cornerRadius = 2;
+    _strengthFill.backgroundColor = M3Primary();
+    [_strengthBar addSubview:_strengthFill];
+    y += 12;
+    _strengthLabel = LBL(CGRectMake(24, y, w - 48, 16), @"建议字母加数字，避免与其他平台相同", 11.5, UIFontWeightRegular, M3Variant());
+    [scroll addSubview:_strengthLabel];
+    y += 30;
+
+    UIButton *save = FILLED(CGRectMake(16, y, w - 32, 48), @"保存", self, @selector(saveTapped));
+    save.layer.cornerRadius = 24;
+    save.tag = 8907;
+    [scroll addSubview:save];
+
+    [self.oldField addTarget:self action:@selector(textChanged) forControlEvents:UIControlEventEditingChanged];
+    [self.freshField addTarget:self action:@selector(textChanged) forControlEvents:UIControlEventEditingChanged];
+    [_confirmField addTarget:self action:@selector(textChanged) forControlEvents:UIControlEventEditingChanged];
+    [self textChanged];
+}
+
+- (UITextField *)fieldWithTitle:(NSString *)title placeholder:(NSString *)placeholder
+                            top:(CGFloat)top width:(CGFloat)cardW card:(UIView *)card {
+    UILabel *label = LBL(CGRectMake(16, top, cardW - 32, 16), title, 11.5, UIFontWeightMedium, M3Variant());
+    [card addSubview:label];
+    UITextField *field = FIELD(CGRectMake(16, top + 20, cardW - 78, 42), placeholder, YES);
+    field.returnKeyType = UIReturnKeyNext;
+    [card addSubview:field];
+    UIButton *eye = BTN(CGRectMake(cardW - 56, top + 20, 40, 42), @"显示", self, @selector(eyeTapped:));
+    eye.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    [eye setTitleColor:M3Primary() forState:UIControlStateNormal];
+    eye.tag = 8900 + (NSInteger)card.subviews.count;
+    [card addSubview:eye];
+    objc_setAssociatedObject(field, "lgEye", eye, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(eye, "lgField", field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return field;
+}
+
+- (void)eyeTapped:(UIButton *)sender {
+    UITextField *field = objc_getAssociatedObject(sender, "lgField");
+    if (!field) { return; }
+    field.secureTextEntry = !field.secureTextEntry;
+    [sender setTitle:field.secureTextEntry ? @"显示" : @"隐藏" forState:UIControlStateNormal];
+    /* 切换后光标容易跳到开头，补一次定位 */
+    NSString *text = field.text;
+    field.text = @"";
+    field.text = text;
+}
+
+- (void)textChanged {
+    NSString *fresh = self.freshField.text ?: @"";
+    NSInteger score = 0;
+    if (fresh.length >= 6) { score = 1; }
+    BOOL hasDigit = [fresh rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet]].location != NSNotFound;
+    BOOL hasAlpha = [fresh rangeOfCharacterFromSet:[NSCharacterSet letterCharacterSet]].location != NSNotFound;
+    if (fresh.length >= 8 && hasDigit && hasAlpha) { score = 2; }
+    if (fresh.length >= 12 && hasDigit && hasAlpha) { score = 3; }
+    CGFloat total = self.view.bounds.size.width - 48;
+    UIColor *color = score <= 1 ? [UIColor colorWithRed:0.85 green:0.45 blue:0.15 alpha:1]
+                    : (score == 2 ? M3Primary() : [UIColor colorWithRed:0.20 green:0.62 blue:0.35 alpha:1]);
+    _strengthFill.backgroundColor = color;
+    _strengthFill.frame = CGRectMake(0, 0, total * (score / 3.0), 4);
+    NSArray *words = @[@"建议字母加数字，避免与其他平台相同", @"强度偏弱", @"强度中等", @"强度不错"];
+    _strengthLabel.text = words[score];
+    UIButton *save = [self.view viewWithTag:8907];
+    BOOL ready = self.oldField.text.length > 0 && fresh.length >= 6 && [_confirmField.text isEqualToString:fresh];
+    save.alpha = ready ? 1.0 : 0.45;
+    save.enabled = ready;
 }
 
 - (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
 
 - (void)saveTapped {
-    if (self.freshField.text.length < 3) { LGToast(@"新密码至少 3 位"); return; }
+    if (self.freshField.text.length < 6) { LGToast(@"新密码至少 6 位"); return; }
+    if (![_confirmField.text isEqualToString:self.freshField.text]) { LGToast(@"两次输入的新密码不一致"); return; }
+    if ([self.oldField.text isEqualToString:self.freshField.text]) { LGToast(@"新密码不能和原密码相同"); return; }
     __weak typeof(self) weakSelf = self;
     [LGAPI post:@"/change_password" body:@{@"old_password": self.oldField.text ?: @"", @"new_password": self.freshField.text}
       completion:^(NSDictionary *json, NSError *error) {
@@ -19155,6 +19331,116 @@ static void LGRequestReload(void) {
 }
 
 #pragma mark - 界面美化（底栏样式）
+
+#pragma mark - 多账号管理
+
+@interface LGAccountsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) NSArray *accounts;
+@end
+
+@implementation LGAccountsViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    LGAddHeader(self, self, @"多账号管理");
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+    self.accounts = [LGAccountStore accounts];
+    self.table = LGAddTable(self, self, CGRectMake(0, 96, w, h - 96));
+    self.table.rowHeight = 64;
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.backgroundColor = [UIColor clearColor];
+    [self.view addSubview:self.table];
+
+    UIButton *add = FILLED(CGRectMake(20, h - 96 - 56, w - 40, 48), @"添加账号", self, @selector(addTapped));
+    add.layer.cornerRadius = 24;
+    add.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
+    [self.view addSubview:add];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.accounts.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    static NSString *cellId = @"lgAccountCell";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cellId];
+    if (!cell) { cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cellId]; }
+    NSDictionary *acc = self.accounts[indexPath.row];
+    BOOL active = [STR(acc[@"token"]) isEqualToString:[LGSession token]];
+    cell.backgroundColor = active ? M3High() : M3Container();
+    cell.textLabel.text = STR(acc[@"name"]);
+    cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    cell.textLabel.textColor = M3OnSurface();
+    NSString *uid = STR(acc[@"uid"]);
+    cell.detailTextLabel.text = active ? [NSString stringWithFormat:@"UID %@ · 当前账号", uid]
+                                       : [NSString stringWithFormat:@"UID %@", uid];
+    cell.detailTextLabel.font = [UIFont systemFontOfSize:11];
+    cell.detailTextLabel.textColor = M3Variant();
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.accessoryView = nil;
+    if (active) {
+        UIImageView *check = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.circle.fill"]];
+        check.tintColor = M3Primary();
+        check.frame = CGRectMake(0, 0, 22, 22);
+        cell.accessoryView = check;
+    } else {
+        UIButton *del = BTN(CGRectMake(0, 0, 52, 30), @"删除", self, @selector(deleteTapped:));
+        del.tag = indexPath.row;
+        del.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+        [del setTitleColor:[UIColor colorWithRed:0.72 green:0.15 blue:0.12 alpha:1.0] forState:UIControlStateNormal];
+        cell.accessoryView = del;
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSDictionary *acc = self.accounts[indexPath.row];
+    NSString *token = STR(acc[@"token"]);
+    if (!token.length || [token isEqualToString:[LGSession token]]) { return; }
+    NSString *name = STR(acc[@"name"]);
+    UIAlertController *ask = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"切换到 %@", name.length ? name : @"该账号"]
+                                                                message:@"切换后会重新加载当前账号的会话"
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [ask addAction:[UIAlertAction actionWithTitle:@"切换" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [LGAccountStore activateToken:token];
+        LGChatResetAll();
+        LGRequestReload();
+    }]];
+    [self presentViewController:ask animated:YES completion:nil];
+}
+
+- (void)deleteTapped:(UIButton *)sender {
+    NSInteger row = sender.tag;
+    if (row < 0 || row >= (NSInteger)self.accounts.count) { return; }
+    NSDictionary *acc = self.accounts[row];
+    NSString *token = STR(acc[@"token"]);
+    UIAlertController *ask = [UIAlertController alertControllerWithTitle:@"移除账号"
+                                                                message:@"只从本机移除登录态，不影响账号数据"
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [ask addAction:[UIAlertAction actionWithTitle:@"移除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [LGAccountStore removeToken:token];
+        self.accounts = [LGAccountStore accounts];
+        [self.table reloadData];
+    }]];
+    [self presentViewController:ask animated:YES completion:nil];
+}
+
+- (void)addTapped {
+    Class loginClass = NSClassFromString(@"AccountViewController");
+    if (!loginClass) { return; }
+    id login = ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)((id)loginClass, @selector(alloc)), @selector(init));
+    if (!login) { return; }
+    [login setModalPresentationStyle:UIModalPresentationFullScreen];
+    [self presentViewController:(UIViewController *)login animated:YES completion:nil];
+}
+
+@end
 
 #pragma mark - 外观页
 
@@ -24058,6 +24344,7 @@ static UIStatusBarStyle LGAuthStatusBar(UIViewController *vc) {
         if (isNew) { [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"lg.pendingOnboarding"]; }
         if (user) { [LGSession saveToken:token user:user]; }
         else { [LGSession saveToken:token user:@{@"name": name}]; }
+        [LGAccountStore rememberCurrent];
 
         self_.status.text = isNew ? @"正在准备你的个人主页…" : @"登录成功，正在检查视频号…";
         [self_ continueAfterAuth];
