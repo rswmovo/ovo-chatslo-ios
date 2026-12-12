@@ -18916,6 +18916,8 @@ static void LGGroupPrefetch(NSInteger gid) {
     return field;
 }
 
+- (void)lgEndEditing { [self.view endEditing:YES]; }
+
 - (void)eyeTapped:(UIButton *)sender {
     UITextField *field = objc_getAssociatedObject(sender, "lgField");
     if (!field) { return; }
@@ -26686,6 +26688,7 @@ static void LGAttachKeyboardScroll(UIScrollView *scroll, UIViewController *vc) {
     scroll.alwaysBounceVertical = YES;
     scroll.contentInset = UIEdgeInsetsMake(0, 0, 300, 0);
     scroll.scrollIndicatorInsets = scroll.contentInset;
+    if (![vc respondsToSelector:@selector(lgEndEditing)]) { return; }
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:vc action:@selector(lgEndEditing)];
     tap.cancelsTouchesInView = NO;
     [scroll addGestureRecognizer:tap];
