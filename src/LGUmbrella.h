@@ -98,6 +98,7 @@
 #import "Features/Profile/GroupQRCodeViewController.h"
 #import "Features/AI/AIChatViewController.h"
 #import "Features/Friends/LGRequestsViewController.h"
+#import "Features/Forum/LGForumCoinSheet.h"
 #import "Features/Forum/LGForumCell.h"
 #import "Shared/LGForumFavViewController.h"
 #import "Shared/ForumViewController.h"

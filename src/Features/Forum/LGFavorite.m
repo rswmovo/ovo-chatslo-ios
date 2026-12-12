@@ -281,7 +281,7 @@ BOOL LGForumFavToggle(NSDictionary *post) {
     [self.likeButton addTarget:target action:@selector(forumLikeTapped:) forControlEvents:UIControlEventTouchUpInside];
 
     NSInteger coinCount = [post[@"coinCount"] integerValue];
-    self.coinButton.hidden = (coinCount <= 0 && [post[@"myCoins"] integerValue] <= 0);
+    self.coinButton.hidden = NO;
     self.coinButton.frame = CGRectMake(68, y + 4, 56, 30);
     [self.coinButton setImage:[UIImage systemImageNamed:@"bitcoinsign.circle"] forState:UIControlStateNormal];
     [self.coinButton setTitle:[NSString stringWithFormat:@" %ld", (long)coinCount] forState:UIControlStateNormal];

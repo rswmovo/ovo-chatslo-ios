@@ -511,18 +511,17 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 - (void)forumCoinTapped:(UIButton *)sender { [self askCoinForPid:sender.tag]; }
 
 - (void)askCoinForPid:(NSInteger)pid {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"投币"
-                                                                   message:@"单次最多投 2 颗"
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
-    for (NSNumber *n in @[@1, @2]) {
-        NSString *title = [NSString stringWithFormat:@"投 %@ 颗", n];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            [weakSelf sendCoinForPid:pid count:[n integerValue]];
-        }]];
+    NSDictionary *found = nil;
+    for (NSDictionary *post in self.posts) {
+        if ([post[@"id"] integerValue] == pid) { found = post; break; }
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:sheet animated:YES completion:nil];
+    __weak typeof(self) weakSelf = self;
+    [LGForumCoinSheet presentFrom:self
+                  totalCoins:[found[@"coinCount"] integerValue]
+                     myCoins:[found[@"myCoins"] integerValue]
+                      onPick:^(NSInteger count) {
+        [weakSelf sendCoinForPid:pid count:count];
+    }];
 }
 
 - (void)sendCoinForPid:(NSInteger)pid count:(NSInteger)count {
@@ -1258,18 +1257,13 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 - (void)postCoinTapped {
     NSInteger pid = [self.post[@"id"] integerValue];
     if (pid <= 0) { return; }
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"投币"
-                                                                   message:@"单次最多投 2 颗"
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
-    for (NSNumber *n in @[@1, @2]) {
-        NSString *title = [NSString stringWithFormat:@"投 %@ 颗", n];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            [weakSelf coinSendPid:pid count:[n integerValue]];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:sheet animated:YES completion:nil];
+    [LGForumCoinSheet presentFrom:self
+                  totalCoins:[self.post[@"coinCount"] integerValue]
+                     myCoins:[self.post[@"myCoins"] integerValue]
+                      onPick:^(NSInteger count) {
+        [weakSelf coinSendPid:pid count:count];
+    }];
 }
 
 - (void)coinSendPid:(NSInteger)pid count:(NSInteger)count {
