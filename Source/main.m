@@ -129,7 +129,11 @@ static NSString *LGUploadLastError(void);
 
 static UIColor *LGAdaptive(UIColor *light, UIColor *dark) {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
-        return trait.userInterfaceStyle == UIUserInterfaceStyleLight ? light : dark;
+        /* App 内选择优先：1 浅色 / 2 深色 / 0 跟随系统 */
+        NSInteger mode = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
+        if (mode == 1) { return light; }
+        if (mode == 2) { return dark; }
+        return trait.userInterfaceStyle == UIUserInterfaceStyleDark ? dark : light;
     }];
 }
 
@@ -6241,7 +6245,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
 - (NSArray *)featureItems {
     NSMutableArray *items = [@[
         @{@"title": @"我的资料", @"desc": @"昵称、头像、签名", @"symbol": @"person.crop.circle", @"cls": @"ProfileEditViewController"},
-        @{@"title": @"好友", @"desc": @"好友房与新的好友请求", @"symbol": @"person.2.fill", @"cls": @"AddFriendViewController"},
+        @{@"title": @"好友", @"desc": @"添加好友与新的好友请求", @"symbol": @"person.2.fill", @"cls": @"AddFriendViewController"},
         @{@"title": @"每日签到", @"desc": @"签到与排行榜", @"symbol": @"checkmark.seal", @"cls": @"CheckinViewController"},
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
         @{@"title": @"黑名单", @"desc": @"屏蔽与解除", @"symbol": @"hand.raised", @"cls": @"BlockListViewController"},
@@ -14989,7 +14993,7 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         CGFloat cAv = 44;
         cell.cardAvatar.hidden = NO;
         cell.cardInitial.hidden = NO;
-        cell.cardAvatar.frame = CGRectMake(x + 14, cy + 13, cAv, cAv);
+        cell.cardAvatar.frame = CGRectMake(14, 12, cAv, cAv);
         cell.cardAvatar.layer.cornerRadius = groupCard ? 13 : cAv / 2;
         cell.cardAvatar.layer.cornerCurve = kCACornerCurveContinuous;
         cell.cardInitial.frame = cell.cardAvatar.frame;
@@ -15522,29 +15526,47 @@ static void LGToast(NSString *text) {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
-    [self.view addSubview:LBL(CGRectMake(16, 54, 220, 34), @"好友", 24, UIFontWeightBold, M3OnSurface())];
-    UIButton *back = BTN(CGRectMake(w - 60, 50, 46, 34), @"返回", self, @selector(backTapped));
+
+    UIButton *back = BTN(CGRectMake(10, 52, 40, 40), @"", self, @selector(backTapped));
+    [back setImage:LGIconImage(@"chevron.left", 22) forState:UIControlStateNormal];
+    back.tintColor = M3Primary();
     [self.view addSubview:back];
+    [self.view addSubview:LBL(CGRectMake(56, 54, w - 120, 32), @"添加好友", 22, UIFontWeightBold, M3OnSurface())];
 
-    [self.view addSubview:FILLED(CGRectMake(16, 104, w - 32, 46), @"添加好友", self, @selector(addFriendTapped))];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, 108, w - 32, 200)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 20;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [self.view addSubview:card];
 
-    [self.view addSubview:LBL(CGRectMake(16, 168, w - 32, 18), @"好友房", 13, UIFontWeightSemibold, M3Variant())];
+    self.uidField = FIELD(CGRectMake(16, 16, w - 64, 44), @"对方 UID", NO);
+    self.uidField.keyboardType = UIKeyboardTypeNumberPad;
+    self.uidField.delegate = self;
+    [card addSubview:self.uidField];
 
-    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 194, w, self.view.bounds.size.height - 194) style:UITableViewStylePlain];
-    self.table.backgroundColor = [UIColor clearColor];
-    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.table.rowHeight = 56;
-    self.table.dataSource = self;
-    self.table.delegate = self;
-    [self.view addSubview:self.table];
+    self.msgField = FIELD(CGRectMake(16, 72, w - 64, 44), @"验证消息（可留空）", NO);
+    self.msgField.delegate = self;
+    [card addSubview:self.msgField];
+
+    [card addSubview:LBL(CGRectMake(16, 128, w - 64, 18), @"输入对方 UID 即可发送好友请求，对方同意后出现在好友列表。",
+                         11.5, UIFontWeightRegular, M3Variant())];
+
+    UIButton *send = FILLED(CGRectMake(16, 232, w - 32, 48), @"发送好友请求", self, @selector(sendTapped));
+    [self.view addSubview:send];
+
+    self.table = nil;
     self.candidates = @[];
-    [self loadCandidates];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
-    self.table.frame = CGRectMake(0, 194, w, self.view.bounds.size.height - 194);
+    if (self.table) { self.table.frame = CGRectMake(0, 194, w, self.view.bounds.size.height - 194); }
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    return YES;
 }
 
 - (void)addFriendTapped {
@@ -18961,11 +18983,20 @@ static void LGRequestReload(void) {
 - (void)applyTheme:(NSInteger)theme {
     [[NSUserDefaults standardUserDefaults] setInteger:theme forKey:@"lg.theme"];
     [[NSUserDefaults standardUserDefaults] synchronize];
-    UIUserInterfaceStyle style = UIUserInterfaceStyleLight;
+    UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
+    if (theme == 1) { style = UIUserInterfaceStyleLight; }
     if (theme == 2) { style = UIUserInterfaceStyleDark; }
-    for (UIWindow *window in [UIApplication sharedApplication].windows) {
-        window.overrideUserInterfaceStyle = style;
+    NSMutableArray *wins = [NSMutableArray array];
+    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) { continue; }
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) { [wins addObject:w]; }
     }
+    for (UIWindow *w in [UIApplication sharedApplication].windows) { if (![wins containsObject:w]) { [wins addObject:w]; } }
+    for (UIWindow *window in wins) {
+        window.overrideUserInterfaceStyle = style;
+        [window setNeedsDisplay];
+    }
+    LGRequestReload();
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -25386,15 +25417,26 @@ static void LGAlertRender(UIViewController *host, UIAlertController *ac) {
         y += fit.height + 8;
     }
 
-    for (UITextField *tf in ac.textFields) {
-        tf.frame = CGRectMake(16, y, cardW - 32, 44);
+    NSMutableArray *srcFields = [NSMutableArray array];
+    NSMutableArray *copyFields = [NSMutableArray array];
+    for (UITextField *src in ac.textFields) {
+        UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(16, y, cardW - 32, 44)];
         tf.backgroundColor = M3High();
         tf.layer.cornerRadius = 12;
         tf.layer.cornerCurve = kCACornerCurveContinuous;
         tf.borderStyle = UITextBorderStyleNone;
         tf.textColor = M3OnSurface();
         tf.font = [UIFont systemFontOfSize:14];
+        tf.textAlignment = NSTextAlignmentCenter;
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+        tf.placeholder = src.placeholder;
+        tf.text = src.text;
+        tf.keyboardType = src.keyboardType;
+        tf.secureTextEntry = src.secureTextEntry;
+        tf.returnKeyType = UIReturnKeyDone;
         [card addSubview:tf];
+        [srcFields addObject:src];
+        [copyFields addObject:tf];
         y += 54;
     }
     y += 6;
@@ -25416,7 +25458,16 @@ static void LGAlertRender(UIViewController *host, UIAlertController *ac) {
         btn.titleLabel.font = [UIFont systemFontOfSize:16 weight:(action.style == UIAlertActionStyleCancel ? UIFontWeightRegular : UIFontWeightMedium)];
         void (^handler)(UIAlertAction *) = nil;
         @try { handler = [action valueForKey:@"handler"]; } @catch (__unused NSException *e) { handler = nil; }
+        __weak NSArray *weakSrc = srcFields;
+        __weak NSArray *weakCopy = copyFields;
         [btn addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+            /* 把自绘输入框的值写回原弹窗对象，原回调读 ac.textFields 时能拿到 */
+            NSArray *srcs = weakSrc, *copies = weakCopy;
+            for (NSInteger i = 0; i < srcs.count && i < copies.count; i++) {
+                UITextField *origin = srcs[i];
+                NSString *value = ((UITextField *)copies[i]).text;
+                origin.text = value ?: @"";
+            }
             [weakMask removeFromSuperview];
             if (handler) { handler(action); }
         }] forControlEvents:UIControlEventTouchUpInside];
@@ -25440,6 +25491,13 @@ static void LGAlertRender(UIViewController *host, UIAlertController *ac) {
         card.alpha = 1.0;
         card.transform = CGAffineTransformIdentity;
     }];
+    /* 带输入框的弹窗直接拉起键盘，不然点了输入框也不弹 */
+    if (copyFields.count) {
+        UITextField *first = copyFields.firstObject;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [first becomeFirstResponder];
+        });
+    }
 }
 
 @interface UIViewController (LGAlertSwap)
@@ -25544,7 +25602,8 @@ static void LGAlertRender(UIViewController *host, UIAlertController *ac) {
     }
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     NSInteger theme = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
-    self.window.overrideUserInterfaceStyle = (theme == 2) ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    self.window.overrideUserInterfaceStyle = (theme == 2) ? UIUserInterfaceStyleDark
+                                        : (theme == 1 ? UIUserInterfaceStyleLight : UIUserInterfaceStyleUnspecified);
     self.window.semanticContentAttribute = [LGLanguage() isEqualToString:@"ar"]
         ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
     SplashViewController *splash = [[SplashViewController alloc] init];
