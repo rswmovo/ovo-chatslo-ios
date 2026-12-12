@@ -52,7 +52,6 @@ src/
     ├── Search/               搜索
     ├── Call/                 语音视频通话
     ├── AI/                   AI 问答
-    ├── Bilibili/             刷 B 站
     └── NewYear/              2027 跨年
 ```
 

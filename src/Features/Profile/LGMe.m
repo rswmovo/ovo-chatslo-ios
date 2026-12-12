@@ -511,7 +511,6 @@
         @"外观": @"外观与数据",
         @"更换字体": @"外观与数据", @"相册与存储空间": @"外观与数据",
         @"修改密码": @"安全与关于", @"绑定邮箱": @"安全与关于", @"应用锁": @"安全与关于",
-        @"刷 B 站": @"娱乐",
         @"关于": @"更多", @"自动更新": @"更多",
         @"退出登录": @"账号操作"
     };
@@ -597,7 +596,6 @@
         @{@"title": @"修改密码", @"desc": @"账号安全", @"symbol": @"lock.rotation", @"cls": @"ChangePasswordViewController"},
         @{@"title": @"绑定邮箱", @"desc": @"用于找回账号与重置密码", @"symbol": @"envelope", @"cls": @"LGBindEmailViewController"},
         @{@"title": @"应用锁", @"desc": @"Face ID / 设备密码解锁", @"symbol": @"lock.shield", @"cls": @"LGAppLockSettingsViewController"},
-        @{@"title": @"刷 B 站", @"desc": @"B 站网页版 · 直接刷", @"symbol": @"play.rectangle.fill", @"cls": @"LGLiteViewController"},
 
     ] mutableCopy];
     [items addObject:@{@"title": @"退出登录", @"desc": @"退出当前账号", @"symbol": @"rectangle.portrait.and.arrow.right", @"cls": @""}];
