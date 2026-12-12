@@ -25340,6 +25340,133 @@ static void LGCrashHandler(NSException *e) {
 
 @end
 
+
+#pragma mark - 自绘弹窗（接管所有系统 UIAlertController）
+
+@interface LGAlertCatcher : NSObject
+@end
+
+@implementation LGAlertCatcher
+@end
+
+static void LGAlertRender(UIViewController *host, UIAlertController *ac) {
+    if (!host.view) { return; }
+    BOOL sheetStyle = (ac.preferredStyle == UIAlertControllerStyleActionSheet);
+    UIView *mask = [[UIView alloc] initWithFrame:host.view.bounds];
+    mask.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.35];
+    mask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [host.view addSubview:mask];
+
+    CGFloat cardW = sheetStyle ? host.view.bounds.size.width - 24 : MIN(300, host.view.bounds.size.width - 56);
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, cardW, 0)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 24;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.clipsToBounds = YES;
+
+    CGFloat y = 20;
+    NSString *title = ac.title ?: @"";
+    NSString *message = ac.message ?: @"";
+    if (title.length) {
+        UILabel *t = LBL(CGRectMake(20, y, cardW - 40, 24), title, 17, UIFontWeightSemibold, M3OnSurface());
+        t.textAlignment = NSTextAlignmentCenter;
+        t.numberOfLines = 2;
+        CGSize fit = [t sizeThatFits:CGSizeMake(cardW - 40, 200)];
+        t.frame = CGRectMake(20, y, cardW - 40, fit.height);
+        [card addSubview:t];
+        y += fit.height + 8;
+    }
+    if (message.length) {
+        UILabel *m = LBL(CGRectMake(20, y, cardW - 40, 20), message, 13, UIFontWeightRegular, M3Variant());
+        m.textAlignment = NSTextAlignmentCenter;
+        m.numberOfLines = 4;
+        CGSize fit = [m sizeThatFits:CGSizeMake(cardW - 40, 200)];
+        m.frame = CGRectMake(20, y, cardW - 40, fit.height);
+        [card addSubview:m];
+        y += fit.height + 8;
+    }
+
+    for (UITextField *tf in ac.textFields) {
+        tf.frame = CGRectMake(16, y, cardW - 32, 44);
+        tf.backgroundColor = M3High();
+        tf.layer.cornerRadius = 12;
+        tf.layer.cornerCurve = kCACornerCurveContinuous;
+        tf.borderStyle = UITextBorderStyleNone;
+        tf.textColor = M3OnSurface();
+        tf.font = [UIFont systemFontOfSize:14];
+        [card addSubview:tf];
+        y += 54;
+    }
+    y += 6;
+
+    __weak UIView *weakMask = mask;
+    for (UIAlertAction *action in ac.actions) {
+        UIView *line = [[UIView alloc] initWithFrame:CGRectMake(16, y, cardW - 32, 0.5)];
+        line.backgroundColor = [M3Variant() colorWithAlphaComponent:0.16];
+        [card addSubview:line];
+
+        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+        btn.frame = CGRectMake(0, y, cardW, 50);
+        btn.backgroundColor = [UIColor clearColor];
+        UIColor *color = M3Primary();
+        if (action.style == UIAlertActionStyleCancel) { color = M3Variant(); }
+        else if (action.style == UIAlertActionStyleDestructive) { color = [UIColor colorWithRed:0.72 green:0.15 blue:0.12 alpha:1.0]; }
+        [btn setTitle:action.title forState:UIControlStateNormal];
+        [btn setTitleColor:color forState:UIControlStateNormal];
+        btn.titleLabel.font = [UIFont systemFontOfSize:16 weight:(action.style == UIAlertActionStyleCancel ? UIFontWeightRegular : UIFontWeightMedium)];
+        void (^handler)(UIAlertAction *) = nil;
+        @try { handler = [action valueForKey:@"handler"]; } @catch (__unused NSException *e) { handler = nil; }
+        [btn addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+            [weakMask removeFromSuperview];
+            if (handler) { handler(action); }
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:btn];
+        y += 50;
+    }
+    y += 8;
+    card.frame = CGRectMake(0, 0, cardW, y);
+    if (sheetStyle) {
+        card.center = CGPointMake(host.view.bounds.size.width / 2,
+                                  host.view.bounds.size.height - y / 2 - 24 - host.view.safeAreaInsets.bottom);
+    } else {
+        card.center = CGPointMake(host.view.bounds.size.width / 2, host.view.bounds.size.height / 2);
+    }
+    card.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+    [mask addSubview:card];
+
+    card.alpha = 0.0;
+    card.transform = CGAffineTransformMakeScale(0.94, 0.94);
+    [UIView animateWithDuration:0.18 animations:^{
+        card.alpha = 1.0;
+        card.transform = CGAffineTransformIdentity;
+    }];
+}
+
+@interface UIViewController (LGAlertSwap)
+@end
+
+@implementation UIViewController (LGAlertSwap)
+
++ (void)load {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Method a = class_getInstanceMethod(self, @selector(presentViewController:animated:completion:));
+        Method b = class_getInstanceMethod(self, @selector(lg_presentViewController:animated:completion:));
+        method_exchangeImplementations(a, b);
+    });
+}
+
+- (void)lg_presentViewController:(UIViewController *)vc animated:(BOOL)animated completion:(void (^)(void))completion {
+    if ([vc isKindOfClass:[UIAlertController class]]) {
+        LGAlertRender(self, (UIAlertController *)vc);
+        if (completion) { completion(); }
+        return;
+    }
+    [self lg_presentViewController:vc animated:animated completion:completion];
+}
+
+@end
+
 @implementation AppDelegate
 
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
