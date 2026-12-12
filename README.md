@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Assets/Brand/banner.png" alt="ovo-chatslo，原生 iOS 聊天客户端" width="100%">
+  <img src="Assets/Brand/banner-v2.png" alt="ovo-chatslo，原生 iOS 聊天客户端" width="100%">
 </p>
 
 <h1 align="center">ovo-chatslo</h1>
