@@ -1,81 +1,152 @@
-<img src="Assets/AppIcon/Icon-1024.png" width="96" align="right" alt="ovo-chatslo">
+<p align="center">
+  <img src="Assets/Brand/banner.png" alt="ovo-chatslo，原生 iOS 聊天客户端" width="100%">
+</p>
 
-# ovo-chatslo iOS
+<h1 align="center">ovo-chatslo</h1>
 
-iOS 客户端，Objective-C + UIKit，纯原生视图，不用 SwiftUI、不用 Storyboard，界面全部代码布局。
+<p align="center">
+  原生 iOS 聊天客户端 · Objective-C + UIKit · 不用 SwiftUI，不用 Storyboard
+</p>
 
-## 结构
+<p align="center">
+  <a href="https://github.com/rswmovo/ovo-chatslo-ios/releases/latest"><img alt="下载" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-IPA-3F8DF5?style=flat-square&logo=apple&logoColor=white"></a>
+  <img alt="iOS 14+" src="https://img.shields.io/badge/iOS-14%2B-000000?style=flat-square&logo=apple&logoColor=white">
+  <img alt="Objective-C" src="https://img.shields.io/badge/Objective--C-ARC-2F81F7?style=flat-square">
+  <img alt="UIKit" src="https://img.shields.io/badge/UI-UIKit-14C8F5?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-3DA639?style=flat-square">
+  <img alt="最新版本" src="https://img.shields.io/github/v/release/rswmovo/ovo-chatslo-ios?style=flat-square&color=8A63D2&label=%E7%89%88%E6%9C%AC">
+</p>
 
-2.6.8 起按功能分模块，不再是单文件。一个类一对 `.h/.m`，目录按职责划分：
+<p align="center">
+  <a href="#安装">安装</a> ·
+  <a href="#功能">功能</a> ·
+  <a href="#构建">构建</a> ·
+  <a href="#目录结构">目录结构</a> ·
+  <a href="#更新日志">更新日志</a>
+</p>
+
+---
+
+## 简介
+
+ovo-chatslo 是一个 iOS 聊天客户端，全部界面用 Objective-C 和 UIKit 手写，没有 Storyboard，也没有引入任何第三方 UI 框架。
+
+好处是包小、启动快，iOS 14 的老机器也能装；界面里每一处圆角、阴影、动效都是自己画的，包括弹窗、底栏切换、气泡弹出这些通常交给系统的地方。代价是代码量大，所有布局都得手写。
+
+界面风格取自 Material 3 的配色和液态玻璃的层次感，深色浅色都做了适配。
+
+## 功能
+
+| 模块 | 内容 |
+|---|---|
+| 会话 | 会话列表、未读与置顶、消息免打扰、长消息折叠与全文阅读、引用回复、消息修改与撤回、转发、文件与图片、语音、名片 |
+| 群聊 | 建群、群资料、群公告、成员管理、扫码进群 |
+| 通讯录 | 好友列表、好友请求、备注、黑名单、全局搜索 |
+| 动态 | 朋友圈、发布图文与视频、评论、收藏 |
+| 视频 | 首页视频流、标签页、全屏播放、弹幕、投稿 |
+| 消息 | 系统邮箱式列表，只显示正文，长消息可全屏逐条翻阅 |
+| 娱乐 | 刷 B 站（内嵌 B 站网页版）、2027 跨年倒计时与弹幕 |
+| 我的 | 资料、签到、外观与字体、多语言、插件、多账号、应用锁 |
+| 系统 | 自绘弹窗接管系统弹窗、检查更新与应用内下载、接收系统分享、隐私模糊 |
+
+## 安装
+
+Release 里提供的是**未签名 IPA**，需要自己签名安装：
+
+| 工具 | 说明 |
+|---|---|
+| [AltStore](https://altstore.io) / [SideStore](https://sidestore.io) | 免费 Apple ID 即可，7 天后要重新签名 |
+| [Sideloadly](https://sideloadly.io) | 电脑端签名安装，支持免费或付费开发者账号 |
+| [TrollStore](https://github.com/opa334/TrollStore) | 支持的系统版本可永久安装 |
+
+装的包名是 `com.local.chatslo`，需要 iOS 14.0 及以上。
+
+## 构建
+
+不需要 Xcode，也不需要 Mac。用 clang 交叉编译到 arm64 iOS，再用 `ld64.lld` 链接：
+
+```bash
+bash build_ios.sh
+```
+
+脚本会遍历下面这些目录里的所有 `.m`，逐个编成 `.o` 后统一链接：
+
+```
+src/App  src/Core  src/DesignSystem  src/Shared  src/Features
+```
+
+链接用到的框架：UIKit、Foundation、CoreGraphics、QuartzCore、AVFoundation、AudioToolbox、Photos、PhotosUI、CoreImage、Security、CoreText、ImageIO、CoreMedia、MobileCoreServices、UniformTypeIdentifiers、WebKit、LocalAuthentication、Speech、UserNotifications。
+
+接口地址和分享码在 `src/Core/LGConfig.m` 顶部，仓库里提交的是占位值，发版前自己填。
+
+## 目录结构
+
+2.6.8 起按功能分模块，一个类一对 `.h/.m`。完整说明见 [src/STRUCTURE.md](src/STRUCTURE.md)。
+
+<details>
+<summary>展开看目录</summary>
 
 ```
 src/
 ├── LGUmbrella.h        伞头，所有 .m 只 import 这一个
 ├── LGForward.h         所有类的前向声明
 ├── LGExterns.h         跨文件的 C 函数与全局变量声明
-├── STRUCTURE.md        每个目录放什么的详细说明
 ├── App/                入口、AppDelegate、底部栏、主容器、启动层、应用锁、更新、自绘弹窗
 ├── Core/               网络、加密、端到端、反爬、会话、消息存储、全局变量
 ├── DesignSystem/       调色板、多语言、LBL/BTN 等文本工厂
 ├── Shared/             图片缓存、图片查看器、名片选择、接收分享
-└── Features/           Chat / Comment / Video / Moments / Forum / Friends / Group
-                        / Profile / Settings / Auth / Tools / Search / Call / AI
-                        / Bilibili / NewYear
+└── Features/
+    ├── Chat/           会话列表、聊天页、气泡、表情、文件、备注、转发
+    ├── Comment/        评论面板
+    ├── Video/          视频流、播放器、弹幕、投稿
+    ├── Moments/        朋友圈、发布、视频号
+    ├── Forum/          论坛、收藏、全屏播放器
+    ├── Friends/        好友页、请求、加好友
+    ├── Group/          群资料、建群、扫码进群
+    ├── Profile/        我的、资料、签到、功能中心
+    ├── Settings/       外观、语言、字体、插件、黑名单、管理员
+    ├── Auth/           注册、找回、二维码登录、守则
+    ├── Tools/          接口中心
+    ├── Search/         搜索
+    ├── Call/           语音与视频通话
+    ├── AI/             AI 问答
+    ├── Bilibili/       刷 B 站
+    └── NewYear/        2027 跨年
 ```
 
 - 共 84 个 `.m`、137 个类头文件、136 个私有方法头。
-- `@implementation` 里没有写进接口的方法，构建时自动生成 `<类名>+LGPrivate.h`，保证跨文件调用可见。
-- 原来靠单文件共享的 `static` 函数与全局变量，拆分后声明进 `LGExterns.h`，定义集中到 `Core/LGGlobals.m`，全工程只留一份。
+- `@implementation` 里没写进接口的方法，构建时自动生成 `<类名>+LGPrivate.h`，跨文件调用才看得见。
+- 原来靠单文件共享的 `static` 函数和全局变量，拆分后声明进 `LGExterns.h`，定义集中到 `Core/LGGlobals.m`，全工程只留一份。
 
-`Source/` 是 2.6.7 及以前的历史归档，其中 `Source/main.m` 为旧的单文件版本，2.6.8 起不再参与编译。
+</details>
 
-## 构建
+`Source/` 是 2.6.7 及以前的历史归档，其中 `Source/main.m` 是旧的单文件版本，2.6.8 起不再参与编译。
 
-```bash
-bash build_ios.sh
-```
+## 更新日志
 
-遍历 `src/App`、`src/Core`、`src/DesignSystem`、`src/Shared`、`src/Features` 下所有 `.m`，用 clang（zig cc）以 ARC 逐个编成 `.o`，再统一链接，产物写入 `Payload/LiquidGlass.app/`。
-
-链接框架：UIKit / Foundation / CoreGraphics / QuartzCore / AVFoundation / AudioToolbox /
-Photos / PhotosUI / CoreImage / Security / CoreText / ImageIO / CoreMedia /
-MobileCoreServices / UniformTypeIdentifiers / WebKit / LocalAuthentication / Speech /
-UserNotifications。
-
-最低支持 iOS 14.0。
-
-## 配置
-
-接口地址与分享码在 `src/Core/LGConfig.m` 顶部，`kAPIBase` / `kOrigin` / `kShareCode` 与 `LGShareURL()`。
-仓库里提交的是占位值，发版前自行填。
-
-## 界面
-
-底部三个入口：好友、通讯录、我的。论坛与消息都在通讯录里打开。
-
-## Releases
+<details open>
+<summary>最近几个版本</summary>
 
 | 版本 | 说明 |
-| --- | --- |
-| 2.6.8 | 单文件拆成标准目录结构；修好备注保存、跨年弹幕发送、消息修改三处；刷 B 站改为直接内嵌 B 站网页 |
+|---|---|
+| **2.6.8** | 单文件拆成标准目录结构；修好备注保存、跨年弹幕发送、消息修改三处；刷 B 站改为直接内嵌 B 站网页 |
 | 2.6.7 | 我的新增刷 B 站入口，带启动动画，装了轻哩可直接拉起 |
 | 2.6.6 | 聊天客户端移除 OVO 账号授权登录 |
 | 2.6.5 | 授权登录按键加拉起前探测，避免停在报错页 |
-| 2.4.63 | 底栏改好友/通讯录/我的；论坛与消息移入通讯录；下线视频与 AI 入口；附件菜单去掉视频；气泡配色按参考对齐 |
-| 2.4.62 | 聊天消息格注册左滑引用手势 |
+| 2.4.63 | 底栏改好友/通讯录/我的；论坛与消息移入通讯录；下线视频与 AI 入口；气泡配色按参考对齐 |
 | 2.4.61 | 气泡宽高与文字渲染共用同一份富文本；启动预热好友与头像 |
-| 2.4.60 | 折叠消息把「展开」行计入高度，文字不再被裁 |
-| 2.4.59 | 气泡高度与列表高度统一按折叠文本计算；隐藏残留播放按钮 |
-| 2.4.58 | 名片气泡加头像与三行文案 |
 | 2.4.57 | 超过 100 字自动折叠，点开可展开 |
-| 2.4.56 | 超长消息防卡死 |
 | 2.4.54 | 历史消息同步、公告权限 |
 | 2.3.1 | 群资料进群即预取，打开群资料秒开 |
 | 2.0 | 功能中心新增自动更新 |
 | 1.0 | 首个公开发布 |
 
-## License
+</details>
 
-GNU General Public License v3.0 — see [LICENSE](LICENSE).
+完整列表见 [Releases](https://github.com/rswmovo/ovo-chatslo-ios/releases)。
+
+## 协议
+
+GNU General Public License v3.0，见 [LICENSE](LICENSE)。
 
 Copyright (C) 2026 rswmovo
