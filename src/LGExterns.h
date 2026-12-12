@@ -35,6 +35,11 @@ void LGRGB2HSL(CGFloat r, CGFloat g, CGFloat b, CGFloat *h, CGFloat *sat, CGFloa
 UIColor *LGHSL(CGFloat h, CGFloat s, CGFloat l);
 UIColor *LGTone(CGFloat satFactor, CGFloat lightL, CGFloat darkL);
 UIColor *M3Surface(void);
+
+/* 概念版：Info.plist 的 LGConceptUI 打开时整套主题切到霓虹深色 */
+BOOL LGConceptUIEnabled(void);
+UIColor *LGConceptNeon(NSInteger index);
+UIColor *LGConceptGlass(CGFloat white, CGFloat alpha);
 UIColor *M3Container(void);
 UIColor *M3High(void);
 UIColor *M3Primary(void);

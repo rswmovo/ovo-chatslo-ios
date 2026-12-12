@@ -14,7 +14,7 @@ CGFloat LGFontScale(void) {
 UILabel *LBL(CGRect frame, NSString *text, CGFloat size, UIFontWeight weight, UIColor *color) {
     UILabel *label = [[UILabel alloc] initWithFrame:frame];
     label.text = text;
-    label.font = [UIFont systemFontOfSize:MAX(9.0, size * LGFontScale()) weight:weight];
+    label.font = LGStyledFont([UIFont systemFontOfSize:MAX(9.0, size * LGFontScale()) weight:weight]);
     label.textColor = color;
     label.numberOfLines = 0;
     return label;
@@ -32,7 +32,7 @@ UIButton *BTN(CGRect frame, NSString *title, id target, SEL action) {
     button.layer.cornerCurve = kCACornerCurveContinuous;
     [button setTitle:title forState:UIControlStateNormal];
     [button setTitleColor:M3OnSurface() forState:UIControlStateNormal];
-    button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    button.titleLabel.font = LGStyledFont([UIFont systemFontOfSize:14 weight:UIFontWeightMedium]);
     [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -54,7 +54,7 @@ UITextField *FIELD(CGRect frame, NSString *placeholder, BOOL secure) {
     UITextField *field = [[UITextField alloc] initWithFrame:frame];
     field.backgroundColor = M3High();
     field.textColor = M3OnSurface();
-    field.font = [UIFont systemFontOfSize:16];
+    field.font = LGStyledFont([UIFont systemFontOfSize:16]);
     field.secureTextEntry = secure;
     field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:placeholder
                                                                   attributes:@{NSForegroundColorAttributeName: M3Variant()}];

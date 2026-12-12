@@ -86,8 +86,16 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
+    if (LGConceptUIEnabled()) {
+        /* 概念版：主背景换成会动的极光，页面用半透明玻璃叠在上面 */
+        self.view.backgroundColor = [UIColor clearColor];
+        LGConceptAurora *aurora = [[LGConceptAurora alloc] initWithFrame:self.view.bounds];
+        aurora.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self.view insertSubview:aurora atIndex:0];
+    }
 
     self.container = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.container.backgroundColor = [UIColor clearColor];
     [self.view addSubview:self.container];
 
     self.chat = [[ChatListViewController alloc] init];
@@ -151,6 +159,12 @@
     self.contactsNav.delegate = self;
     self.meNav.delegate = self;
     [self.view addSubview:self.bar];
+
+    if (LGConceptUIEnabled()) {
+        for (UINavigationController *nav in @[self.chatNav, self.contactsNav, self.meNav]) {
+            nav.view.backgroundColor = [UIColor clearColor];
+        }
+    }
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(barStyleChanged)
                                                  name:@"LGBarStyleChanged" object:nil];

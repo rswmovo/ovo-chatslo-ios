@@ -77,10 +77,10 @@
 
         UIButton *send = [UIButton buttonWithType:UIButtonTypeSystem];
         send.frame = CGRectMake(frame.size.width - 52, 12, 40, 32);
-        send.backgroundColor = [UIColor whiteColor];
+        send.backgroundColor = LGConceptUIEnabled() ? M3Container() : [UIColor whiteColor];
         send.layer.cornerRadius = 16;
         [send setTitle:@"发送" forState:UIControlStateNormal];
-        [send setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+        [send setTitleColor:(LGConceptUIEnabled() ? [UIColor whiteColor] : [UIColor blackColor]) forState:UIControlStateNormal];
         send.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
         [send addTarget:self action:@selector(sendTapped) forControlEvents:UIControlEventTouchUpInside];
         send.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
@@ -331,9 +331,9 @@
     [self.view addSubview:_titleLabel];
 
     _sendBtn = BTN(CGRectZero, @"发送弹幕", self, @selector(composeTapped));
-    [_sendBtn setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+    [_sendBtn setTitleColor:(LGConceptUIEnabled() ? [UIColor whiteColor] : [UIColor blackColor]) forState:UIControlStateNormal];
     _sendBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    _sendBtn.backgroundColor = [UIColor whiteColor];
+    _sendBtn.backgroundColor = LGConceptUIEnabled() ? M3Container() : [UIColor whiteColor];
     _sendBtn.layer.cornerRadius = 16;
     [self.view addSubview:_sendBtn];
 
@@ -354,7 +354,7 @@
     _minBox = [[UIView alloc] initWithFrame:CGRectZero];
     _secBox = [[UIView alloc] initWithFrame:CGRectZero];
     for (UIView *box in @[_dayBox, _hourBox, _minBox, _secBox]) {
-        box.backgroundColor = [UIColor whiteColor];
+        box.backgroundColor = LGConceptUIEnabled() ? M3Container() : [UIColor whiteColor];
         box.layer.cornerRadius = 14;
         box.layer.cornerCurve = kCACornerCurveContinuous;
         [self.view addSubview:box];
@@ -441,7 +441,8 @@
 }
 
 - (UILabel *)digitLabel {
-    UILabel *l = LBL(CGRectZero, @"--", 38, UIFontWeightHeavy, [UIColor blackColor]);
+    UILabel *l = LBL(CGRectZero, @"--", 38, UIFontWeightHeavy,
+                     LGConceptUIEnabled() ? [UIColor whiteColor] : [UIColor blackColor]);
     l.textAlignment = NSTextAlignmentCenter;
     return l;
 }

@@ -23,14 +23,21 @@ NSString *LGResolveFontName(NSString *family) {
 
 UIFont *LGStyledFont(UIFont *base) {
     NSString *family = LGSelectedFont();
-    if (!family.length || !base) { return base; }
+    if (!base) { return base; }
+    if (!family.length) {
+        /* 概念版：没上传自定义字体时，整套界面换圆体（拉丁与数字变圆，中文随系统） */
+        if (!LGConceptUIEnabled()) { return base; }
+        UIFontDescriptor *rounded = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+        UIFont *font = rounded ? [UIFont fontWithDescriptor:rounded size:base.pointSize] : nil;
+        return font ?: base;
+    }
     NSString *resolved = LGResolveFontName(family);
     if (!resolved.length) { return base; }
     return [UIFont fontWithName:resolved size:base.pointSize] ?: base;
 }
 
 void LGApplyFontToView(UIView *view) {
-    if (!LGSelectedFont().length) { return; }
+    if (!LGSelectedFont().length && !LGConceptUIEnabled()) { return; }
     if ([view isKindOfClass:[UILabel class]]) { ((UILabel *)view).font = LGStyledFont(((UILabel *)view).font); }
     else if ([view isKindOfClass:[UITextField class]]) { ((UITextField *)view).font = LGStyledFont(((UITextField *)view).font); }
     else if ([view isKindOfClass:[UITextView class]]) { ((UITextView *)view).font = LGStyledFont(((UITextView *)view).font); }

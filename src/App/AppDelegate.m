@@ -68,6 +68,18 @@ UIViewController *LGTopVisibleController(void) {
                                     withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
     [[AVAudioSession sharedInstance] setActive:YES error:nil];
     LGFontRegisterAll();
+    if (LGConceptUIEnabled()) {
+        /* 概念版：把系统控件的强调色一起染成霓虹，别留系统绿和系统蓝 */
+        [UIView appearance].tintColor = M3Primary();
+        [UISwitch appearance].onTintColor = M3Primary();
+        [UISwitch appearance].thumbTintColor = [UIColor whiteColor];
+        [UISlider appearance].minimumTrackTintColor = M3Primary();
+        [UISegmentedControl appearance].selectedSegmentTintColor = [M3Primary() colorWithAlphaComponent:0.42];
+        [UIActivityIndicatorView appearance].color = M3Primary();
+        [UITableView appearance].separatorColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10];
+        [UIToolbar appearance].barTintColor = M3Container();
+        [UINavigationBar appearance].tintColor = M3Primary();
+    }
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     center.delegate = self;
     UNTextInputNotificationAction *replyAction = [UNTextInputNotificationAction
@@ -100,6 +112,11 @@ UIViewController *LGTopVisibleController(void) {
     NSInteger theme = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
     self.window.overrideUserInterfaceStyle = (theme == 2) ? UIUserInterfaceStyleDark
                                         : (theme == 1 ? UIUserInterfaceStyleLight : UIUserInterfaceStyleUnspecified);
+    if (LGConceptUIEnabled()) {
+        /* 概念版永远是深色：状态栏白字、系统控件深色，跟设置里的浅色选择无关 */
+        self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        self.window.backgroundColor = [UIColor colorWithRed:0.024 green:0.016 blue:0.047 alpha:1.0];
+    }
     self.window.semanticContentAttribute = [LGLanguage() isEqualToString:@"ar"]
         ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
     SplashViewController *splash = [[SplashViewController alloc] init];

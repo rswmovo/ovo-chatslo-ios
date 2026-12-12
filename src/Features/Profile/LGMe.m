@@ -232,7 +232,7 @@
     [head addSubview:close];
 
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake(24, 112, w - 48, w - 48)];
-    card.backgroundColor = [UIColor whiteColor];
+    card.backgroundColor = LGConceptUIEnabled() ? M3Container() : [UIColor whiteColor];
     card.layer.cornerRadius = 20;
     card.layer.cornerCurve = kCACornerCurveContinuous;
     [self.view addSubview:card];
@@ -588,7 +588,7 @@
         @{@"title": @"每日签到", @"desc": @"签到与排行榜", @"symbol": @"checkmark.seal", @"cls": @"CheckinViewController"},
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
         @{@"title": @"黑名单", @"desc": @"屏蔽与解除", @"symbol": @"hand.raised", @"cls": @"BlockListViewController"},
-        @{@"title": @"外观", @"desc": @"浅色 / 深色 / 跟随系统", @"symbol": @"circle.lefthalf.filled", @"cls": @"LGAppearancePageController"},
+        @{@"title": @"外观", @"desc": (LGConceptUIEnabled() ? @"概念版 · 炫彩深色" : @"浅色 / 深色 / 跟随系统"), @"symbol": @"circle.lefthalf.filled", @"cls": @"LGAppearancePageController"},
         @{@"title": @"更换字体", @"desc": @"上传字体文件并全局切换", @"symbol": @"textformat.size", @"cls": @"FontSettingsViewController"},
         @{@"title": @"关于", @"desc": @"版本信息与官方 QQ 群", @"symbol": @"info.circle", @"cls": @"AboutViewController"},
         @{@"title": @"自动更新", @"desc": @"从 GitHub 检查并下载新版本", @"symbol": @"arrow.triangle.2.circlepath", @"cls": @"LGUpdateViewController"},

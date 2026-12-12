@@ -53,7 +53,7 @@ CGFloat LGAITextHeight(NSString *text, CGFloat maxW, CGFloat fontSize) {
 
     /* 悬浮胶囊输入条 */
     self.inputShell = [[UIView alloc] initWithFrame:CGRectMake(12, 10, w - 24, 52)];
-    self.inputShell.backgroundColor = [UIColor whiteColor];
+    self.inputShell.backgroundColor = LGConceptUIEnabled() ? M3High() : [UIColor whiteColor];
     self.inputShell.layer.cornerRadius = 26;
     self.inputShell.layer.cornerCurve = kCACornerCurveContinuous;
     self.inputShell.layer.borderWidth = 1.0 / [UIScreen mainScreen].scale;
@@ -239,7 +239,7 @@ CGFloat LGAITextHeight(NSString *text, CGFloat maxW, CGFloat fontSize) {
         bubble.layer.shadowRadius = 8;
         bubble.layer.shadowOffset = CGSizeMake(0, 3);
     } else {
-        bubble.backgroundColor = [UIColor whiteColor];
+        bubble.backgroundColor = LGConceptUIEnabled() ? M3Container() : [UIColor whiteColor];
         bubble.layer.borderWidth = 1.0 / [UIScreen mainScreen].scale;
         bubble.layer.borderColor = [M3Variant() colorWithAlphaComponent:0.18].CGColor;
     }

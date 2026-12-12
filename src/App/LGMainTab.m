@@ -213,13 +213,6 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
 
 @implementation LGBar
 
-BOOL LGConceptUIEnabled(void) {
-    id flag = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"LGConceptUI"];
-    if ([flag isKindOfClass:[NSNumber class]]) { return [flag boolValue]; }
-    if ([flag isKindOfClass:[NSString class]]) { return [flag boolValue]; }
-    return NO;
-}
-
 + (NSArray *)lgConceptColors {
     /* 首尾同色，conic 旋转时不会出现断层 */
     return @[(__bridge id)[UIColor colorWithRed:1.00 green:0.30 blue:0.43 alpha:1].CGColor,

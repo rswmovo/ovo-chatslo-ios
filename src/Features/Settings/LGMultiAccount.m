@@ -132,6 +132,20 @@
     NSArray *names = @[@"跟随系统", @"浅色", @"深色"];
     NSArray *descs = @[@"系统开深色时才深色", @"始终浅色界面", @"始终深色界面"];
     NSInteger theme = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
+    if (LGConceptUIEnabled()) {
+        BOOL pick = (indexPath.row == 0);
+        cell.backgroundColor = pick ? [M3Primary() colorWithAlphaComponent:0.22] : M3Container();
+        cell.textLabel.text = pick ? @"概念版主题" : @"";
+        cell.textLabel.textColor = M3OnSurface();
+        cell.textLabel.font = LGStyledFont([UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]);
+        cell.detailTextLabel.text = pick ? @"炫彩深色 · 全局极光 · 圆体字，三档主题在这一版合一" : @"";
+        cell.detailTextLabel.textColor = M3Variant();
+        cell.detailTextLabel.font = LGStyledFont([UIFont systemFontOfSize:11 weight:UIFontWeightRegular]);
+        cell.accessoryType = pick ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+        cell.tintColor = M3Primary();
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        return cell;
+    }
     cell.backgroundColor = M3Container();
     cell.textLabel.text = names[indexPath.row];
     cell.textLabel.textColor = M3OnSurface();
@@ -146,6 +160,10 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (LGConceptUIEnabled()) {
+        LGToast(@"概念版固定炫彩深色，下一版恢复三档主题");
+        return;
+    }
     NSInteger theme = indexPath.row;
     [[NSUserDefaults standardUserDefaults] setInteger:theme forKey:@"lg.theme"];
     [[NSUserDefaults standardUserDefaults] synchronize];
