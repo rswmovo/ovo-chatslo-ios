@@ -26,7 +26,7 @@
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissSelf)];
     [self.view addGestureRecognizer:tap];
 
-    CGFloat cardW = 196;
+    CGFloat cardW = 212;
     CGFloat rowH = 46;
     CGFloat cardH = rowH * _titles.count + 12;
     CGFloat x = MIN(MAX(12, CGRectGetMaxX(self.anchorRect) - cardW), self.view.bounds.size.width - cardW - 12);
@@ -60,6 +60,18 @@
         iv.contentMode = UIViewContentModeScaleAspectFit;
         [row addTarget:self action:@selector(rowTapped:) forControlEvents:UIControlEventTouchUpInside];
         [_card addSubview:row];
+
+        if (LGKawaiiOn()) {
+            NSString *sticker = @[@"kw_act_usagi.png", @"kw_act_hachi.png", @"kw_act_chii.png"][i];
+            UIImage *img = LGKawaiiImage(sticker);
+            if (img) {
+                UIImageView *friend = [[UIImageView alloc] initWithImage:img];
+                friend.frame = CGRectMake(cardW - 44, row.frame.origin.y + 2, 32, 26);
+                friend.contentMode = UIViewContentModeScaleAspectFit;
+                friend.userInteractionEnabled = NO;
+                [_card addSubview:friend];
+            }
+        }
     }
 
     _card.transform = CGAffineTransformMakeScale(0.86, 0.86);
@@ -267,7 +279,7 @@
     self.pendingList = store.requests ?: @[];
     [self rebuildContactGroups];
     [self.table reloadData];
-    if (self.onUnread) { self.onUnread([store totalUnread]); }
+    if (self.onUnread) { self.onUnread([store totalUnread] + (NSInteger)self.pendingList.count); }
 }
 
 - (void)dealloc {
@@ -393,6 +405,17 @@
     if (self.segment.selectedSegmentIndex == 1 && self.pendingList.count && section == 0) {
         UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableView.bounds.size.width, 34)];
         [header addSubview:LBL(CGRectMake(24, 6, 200, 22), @"新的朋友", 12, UIFontWeightSemibold, M3Variant())];
+        NSInteger pendingCount = (NSInteger)self.pendingList.count;
+        if (pendingCount > 0) {
+            UILabel *dot = LBL(CGRectMake(96, 8, pendingCount > 9 ? 26 : 18, 18),
+                               pendingCount > 99 ? @"99+" : [NSString stringWithFormat:@"%ld", (long)pendingCount],
+                               10, UIFontWeightSemibold, [UIColor whiteColor]);
+            dot.textAlignment = NSTextAlignmentCenter;
+            dot.backgroundColor = [UIColor colorWithRed:1.0 green:0.35 blue:0.4 alpha:1.0];
+            dot.layer.cornerRadius = 9;
+            dot.clipsToBounds = YES;
+            [header addSubview:dot];
+        }
         return header;
     }
     if (self.segment.selectedSegmentIndex == 1) {

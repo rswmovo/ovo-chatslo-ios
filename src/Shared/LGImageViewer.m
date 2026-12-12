@@ -1213,10 +1213,16 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         [vbox addSubview:cover];
         id vraw = self.post[@"video"];
         NSString *poster = ([vraw isKindOfClass:[NSDictionary class]]) ? AbsoluteURL(STR(((NSDictionary *)vraw)[@"poster"])) : @"";
-        if (poster.length) { [LGMedia imageFor:poster completion:^(UIImage *img) { if (img) { cover.image = img; } }]; }
-        UILabel *play = LBL(vbox.bounds, @"▶", 30, UIFontWeightBold, [UIColor whiteColor]);
-        play.textAlignment = NSTextAlignmentCenter;
-        [vbox addSubview:play];
+        UIImage *cachedPoster = [LGVideoPoster cachedPosterForURL:videoURL];
+        if (cachedPoster) {
+            cover.image = cachedPoster;
+        } else if (poster.length) {
+            [LGMedia imageFor:poster completion:^(UIImage *img) { if (img) { cover.image = img; } }];
+        } else {
+            [LGVideoPoster posterForURL:videoURL completion:^(UIImage *img) {
+                if (img && cover.superview) { cover.image = img; }
+            }];
+        }
         UITapGestureRecognizer *vtap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(forumVideoTapped:)];
         [vbox addGestureRecognizer:vtap];
         vbox.tag = 7800;

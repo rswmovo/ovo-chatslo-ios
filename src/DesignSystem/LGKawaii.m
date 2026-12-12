@@ -164,17 +164,18 @@ static UIFont *(*gOrigBoldSystemFont)(id, SEL, CGFloat) = NULL;
 
 static UIFont *LGKawaiiSwapSystemFont(id self, SEL _cmd, CGFloat size) {
     UIFont *base = gOrigSystemFont ? gOrigSystemFont(self, _cmd, size) : nil;
-    return LGKawaiiFont(size, UIFontWeightRegular) ?: base;
+    /* 用户在「更换字体」里选过就听用户的，没选才用贴纸字 */
+    return LGStyledFont(base ?: [UIFont fontWithName:@"Helvetica" size:size]);
 }
 
 static UIFont *LGKawaiiSwapSystemFontWeight(id self, SEL _cmd, CGFloat size, UIFontWeight weight) {
     UIFont *base = gOrigSystemFontWeight ? gOrigSystemFontWeight(self, _cmd, size, weight) : nil;
-    return LGKawaiiFont(size, weight) ?: base;
+    return LGStyledFont(base ?: [UIFont fontWithName:@"Helvetica" size:size]);
 }
 
 static UIFont *LGKawaiiSwapBoldSystemFont(id self, SEL _cmd, CGFloat size) {
     UIFont *base = gOrigBoldSystemFont ? gOrigBoldSystemFont(self, _cmd, size) : nil;
-    return LGKawaiiFont(size, UIFontWeightBold) ?: base;
+    return LGStyledFont(base ?: [UIFont fontWithName:@"Helvetica" size:size]);
 }
 
 static void LGKawaiiInstallFontSwizzle(void) {

@@ -88,7 +88,7 @@ BOOL LGForumFavToggle(NSDictionary *post) {
         CGFloat ih = images.count > 1 ? iw * 0.72 : iw * 0.6;
         y += ih + 8;
     }
-    if (LGForumVideoURL(post).length) { y += inner * 0.30 + 8; }
+    if (LGForumVideoURL(post).length) { y += inner * 0.56 + 8; }
     y += 38;                                        /* 点赞 / 评论 */
     return y + 12;
 }
@@ -156,9 +156,7 @@ BOOL LGForumFavToggle(NSDictionary *post) {
     self.videoBox.clipsToBounds = YES;
     self.videoBox.hidden = YES;
     [self.card addSubview:self.videoBox];
-    self.videoLabel = LBL(CGRectZero, @"▶  视频", 13, UIFontWeightSemibold, [UIColor whiteColor]);
-    self.videoLabel.textAlignment = NSTextAlignmentCenter;
-    [self.videoBox addSubview:self.videoLabel];
+    self.videoLabel = nil;
 
     self.likeButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.likeButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
@@ -249,21 +247,30 @@ BOOL LGForumFavToggle(NSDictionary *post) {
 
     NSString *vurl = LGForumVideoURL(post);
     self.videoBox.hidden = vurl.length == 0;
+    for (UIView *sub in self.videoBox.subviews) { [sub removeFromSuperview]; }
     if (vurl.length) {
-        CGFloat vh = inner * 0.30;
+        CGFloat vh = inner * 0.56;
         self.videoBox.frame = CGRectMake(14, y + 6, inner, vh);
-        self.videoLabel.frame = self.videoBox.bounds;
+        UIView *box = self.videoBox;
+        UIImageView *cover = [[UIImageView alloc] initWithFrame:box.bounds];
+        cover.tag = 9101;
+        cover.contentMode = UIViewContentModeScaleAspectFill;
+        cover.clipsToBounds = YES;
+        [box addSubview:cover];
         id vraw = post[@"video"];
         NSString *poster = ([vraw isKindOfClass:[NSDictionary class]]) ? AbsoluteURL(STR(((NSDictionary *)vraw)[@"poster"])) : @"";
-        if (poster.length) {
-            UIView *box = self.videoBox;
+        UIImage *cached = [LGVideoPoster cachedPosterForURL:vurl];
+        if (cached) {
+            cover.image = cached;
+        } else if (poster.length) {
             [LGMedia imageFor:poster completion:^(UIImage *img) {
-                if (!img) { return; }
-                UIImageView *bg = [[UIImageView alloc] initWithFrame:box.bounds];
-                bg.contentMode = UIViewContentModeScaleAspectFill;
-                bg.clipsToBounds = YES;
-                bg.image = img;
-                [box insertSubview:bg atIndex:0];
+                UIImageView *iv = (UIImageView *)[box viewWithTag:9101];
+                if (img && iv) { iv.image = img; }
+            }];
+        } else {
+            [LGVideoPoster posterForURL:vurl completion:^(UIImage *img) {
+                UIImageView *iv = (UIImageView *)[box viewWithTag:9101];
+                if (img && iv) { iv.image = img; }
             }];
         }
         y += vh + 8;

@@ -24,6 +24,17 @@ NSString *LGResolveFontName(NSString *family) {
 UIFont *LGStyledFont(UIFont *base) {
     NSString *family = LGSelectedFont();
     if (!base) { return base; }
+    /* 内置字体：不受皮肤默认字体影响，选了就一定生效 */
+    if ([family isEqualToString:@"__system__"]) { return base; }
+    if ([family isEqualToString:@"__sticker__"]) {
+        UIFont *sticker = LGKawaiiFont(base.pointSize, base.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold ? UIFontWeightBold : UIFontWeightRegular);
+        return sticker ?: base;
+    }
+    if ([family isEqualToString:@"__rounded__"]) {
+        UIFontDescriptor *rounded = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+        UIFont *font = rounded ? [UIFont fontWithDescriptor:rounded size:base.pointSize] : nil;
+        return font ?: base;
+    }
     if (!family.length) {
         /* 吉伊卡哇版：优先用打进去的贴纸字体，缺字或无字体时回落圆体 */
         if (LGKawaiiOn()) {
@@ -80,11 +91,13 @@ void LGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated) {
 
 - (void)reloadFonts {
     NSArray *installed = [[NSUserDefaults standardUserDefaults] arrayForKey:@"lg.fontFamilies"] ?: @[];
-    BOOL hasCustom = LGSelectedFont().length > 0;
+    NSString *current = LGSelectedFont();
     NSMutableArray *rows = [NSMutableArray array];
-    [rows addObject:@{@"title": @"系统默认", @"value": @"", @"checked": @(!hasCustom)}];
+    [rows addObject:@{@"title": @"系统默认", @"value": @"__system__", @"checked": @(current.length == 0 || [current isEqualToString:@"__system__"] || [current isEqualToString:@"__sticker__"] && !LGKawaiiOn())}];
+    [rows addObject:@{@"title": @"站酷快乐体（贴纸字）", @"value": @"__sticker__", @"checked": @([current isEqualToString:@"__sticker__"] && LGKawaiiOn())}];
+    [rows addObject:@{@"title": @"系统圆体", @"value": @"__rounded__", @"checked": @([current isEqualToString:@"__rounded__"])}];
     for (NSString *family in installed) {
-        [rows addObject:@{@"title": family, @"value": family, @"checked": @([LGSelectedFont() isEqualToString:family])}];
+        [rows addObject:@{@"title": family, @"value": family, @"checked": @([current isEqualToString:family])}];
     }
     self.fonts = rows;
     [self.table reloadData];
@@ -111,23 +124,22 @@ void LGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSString *family = STR(self.fonts[indexPath.row][@"value"]);
-    if (family.length && !LGResolveFontName(family).length) {
+    BOOL builtin = [family hasPrefix:@"__"];
+    if (!builtin && family.length && !LGResolveFontName(family).length) {
         LGToast(@"这个字体没有注册成功，请重新上传字体文件");
         return;
     }
     if (family.length) { [[NSUserDefaults standardUserDefaults] setObject:family forKey:@"lg.fontName"]; }
     else { [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"lg.fontName"]; }
     [[NSUserDefaults standardUserDefaults] synchronize];
-    NSString *resolved = LGResolveFontName(family);
-    self.preview.font = resolved.length ? ([UIFont fontWithName:resolved size:20] ?: [UIFont systemFontOfSize:20])
-                                       : [UIFont systemFontOfSize:20];
+    self.preview.font = LGStyledFont([UIFont systemFontOfSize:20]);
     for (UIWindow *window in [UIApplication sharedApplication].windows) {
         LGApplyFontToView(window);
         [window setNeedsLayout];
         [window layoutIfNeeded];
     }
     [self.table reloadData];
-    LGToast(family.length ? [NSString stringWithFormat:@"已切换到 %@", family] : @"已恢复系统字体");
+    LGToast(family.length ? [NSString stringWithFormat:@"已切换到 %@", family] : @"已切换字体");
 }
 
 - (void)uploadTapped {

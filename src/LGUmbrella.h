@@ -105,6 +105,7 @@
 #import "Shared/LGPhotoViewer.h"
 #import "Shared/ForumDetailViewController.h"
 #import "Features/Forum/LGSimpleVideoViewController.h"
+#import "Features/Forum/LGVideoPoster.h"
 #import "Shared/ForumComposeViewController.h"
 #import "Features/Chat/NotifReaderController.h"
 #import "Features/Chat/NotifViewController.h"
