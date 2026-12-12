@@ -1,3 +1,5 @@
+<img src="../../Assets/AppIcon/Icon-1024.png" width="88" align="right" alt="ovo-chatslo">
+
 # 工程结构
 
 按主流 iOS 原生工程的「按功能分模块」方式组织：基础设施放 Core，可复用 UI 放 DesignSystem / Shared，业务页面按功能放 Features。
@@ -63,4 +65,4 @@ src/
 
 ## 历史文件
 
-`main.m.bak` 是拆分前的单文件原始版，仅作对照，不参与编译。`Tools.m`、`chat_part.m`、`features_impl.m`、`pages_impl.m`、`main_glass_backup.m` 是更早的遗留文件，同样不参与编译。
+`main.m.bak` 是拆分前的原始大文件备份，仅作对照，不参与编译。`Tools.m`、`chat_part.m`、`features_impl.m`、`pages_impl.m`、`main_glass_backup.m` 是更早的遗留文件，同样不参与编译。
