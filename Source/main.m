@@ -11512,8 +11512,31 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
     if (self.url.length) {
         [LGMedia imageFor:self.url completion:^(UIImage *image) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (image) { [weakSelf presentImage:image]; }
-                else { LGToast(@"图片加载失败"); }
+                if (image) { [weakSelf presentImage:image]; return; }
+                /* 服务端过期时回的是 JSON，不是图片，再确认一次 */
+                NSString *addr = self.url;
+                NSURL *checkURL = [NSURL URLWithString:addr];
+                if (!checkURL) { LGToast(@"图片加载失败"); return; }
+                __weak typeof(self) selfWeak = self;
+                [[[NSURLSession sharedSession] dataTaskWithURL:checkURL completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                    BOOL gone = NO;
+                    if (data.length && data.length < 4096) {
+                        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                        if ([obj isKindOfClass:[NSDictionary class]] && [obj[@"gone"] boolValue]) { gone = YES; }
+                    }
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        typeof(self) host = selfWeak;
+                        if (!gone) { LGToast(@"图片加载失败"); return; }
+                        if (!host) { return; }
+                        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"图片已过期"
+                                                                                      message:@"这张图在服务器上的保留期已过，无法再查看"
+                                                                               preferredStyle:UIAlertControllerStyleAlert];
+                        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                            [host dismissViewControllerAnimated:YES completion:nil];
+                        }]];
+                        [host presentViewController:alert animated:YES completion:nil];
+                    });
+                }] resume];
             });
         }];
     }
@@ -11576,6 +11599,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<NSString *, id> *)info {
 @property (nonatomic, strong) NSDictionary *filePayload;
 @property (nonatomic, copy) void (^onFileTap)(void);
 @property (nonatomic, assign) BOOL fileDownloading;
+@property (nonatomic, assign) BOOL fileExpired;
 - (void)fileHit:(id)sender;
 @property (nonatomic, strong) UILabel *cardInitial;
 - (void)configureAudio:(BOOL)isAudio message:(NSDictionary *)message mine:(BOOL)mine;
@@ -11764,6 +11788,7 @@ static id gFileExportHelper = nil;
 }
 
 - (void)fileHit:(id)sender {
+    if (self.fileExpired) { [ChatCell presentGoneAlert]; return; }
     NSString *u = AbsoluteURL(STR(self.filePayload[@"url"]));
     if (!u.length) { return; }
     if (self.fileDownloading) { return; }
@@ -11802,10 +11827,34 @@ static id gFileExportHelper = nil;
             NSError *moveError = nil;
             [[NSFileManager defaultManager] moveItemAtURL:location toURL:[NSURL fileURLWithPath:dest] error:&moveError];
             if (moveError) { LGToast(@"文件保存失败"); return; }
+            /* 服务端过期时会回一段 JSON：{"ok":false,"error":"文件已过期","gone":true} */
+            NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:dest];
+            NSData *head = [fh readDataOfLength:512];
+            [fh closeFile];
+            NSString *headText = [[NSString alloc] initWithData:head encoding:NSUTF8StringEncoding];
+            if (headText.length && [headText containsString:@"\"gone\":true"]) {
+                [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+                cell_.fileExpired = YES;
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"LGFileGone" object:nil
+                                                                  userInfo:@{@"url": STR(cell_.filePayload[@"url"]) ?: @""}];
+                [ChatCell presentGoneAlert];
+                return;
+            }
             [ChatCell presentFileOptions:[NSURL fileURLWithPath:dest]];
         });
     }];
     [task resume];
+}
+
++ (void)presentGoneAlert {
+    UIViewController *host = UIApplication.sharedApplication.keyWindow.rootViewController;
+    while (host.presentedViewController) { host = host.presentedViewController; }
+    if (!host) { return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"文件已过期"
+                                                                  message:@"这个文件在服务器上的保留期已过，无法再次下载"
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [host presentViewController:alert animated:YES completion:nil];
 }
 
 + (void)presentFileOptions:(NSURL *)fileURL {
@@ -12348,9 +12397,31 @@ static LGFilePickHelper *gFilePickHelper = nil;
     return [[LGChatStore shared] convForKey:self.convKey create:YES];
 }
 
+- (void)fileGoneNote:(NSNotification *)note {
+    NSString *url = STR(note.userInfo[@"url"]);
+    NSMutableDictionary *conv = [self conv];
+    NSMutableArray *list = conv[@"messages"];
+    BOOL changed = NO;
+    for (NSUInteger i = 0; i < list.count; i++) {
+        NSDictionary *f = list[i][@"file"];
+        if (![f isKindOfClass:[NSDictionary class]]) { continue; }
+        if (url.length && ![STR(f[@"url"]) isEqualToString:url]) { continue; }
+        NSMutableDictionary *fresh = [list[i] mutableCopy];
+        fresh[@"expired"] = @YES;
+        list[i] = fresh;
+        changed = YES;
+        break;
+    }
+    if (!changed) { return; }
+    [[LGChatStore shared] save];
+    [self reloadMessages];
+}
+
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(fileGoneNote:) name:@"LGFileGone" object:nil];
     CGFloat w = self.view.bounds.size.width;
 
     /* 未读胶囊：自己不在时有新消息或被 @，点一下跳到第一条未读 */
@@ -15202,6 +15273,13 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
             hit.tag = 8876;
             [hit addTarget:cell action:@selector(fileHit:) forControlEvents:UIControlEventTouchUpInside];
             [box addSubview:hit];
+            UILabel *badge = LBL(CGRectZero, @"!", 13, UIFontWeightBold, [UIColor whiteColor]);
+            badge.tag = 8878;
+            badge.textAlignment = NSTextAlignmentCenter;
+            badge.backgroundColor = [UIColor colorWithRed:0.85 green:0.20 blue:0.18 alpha:1.0];
+            badge.layer.cornerRadius = 10;
+            badge.clipsToBounds = YES;
+            [box addSubview:badge];
         }
         box.hidden = NO;
         box.frame = CGRectMake(x, bubbleY, bubbleWidth, bubbleH);
@@ -15232,8 +15310,13 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         }
         ring.frame = CGRectMake(bubbleWidth - 32, (bubbleH - 20) / 2, 20, 20);
         BOOL uploadingFile = [message[@"uploading"] boolValue];
+        BOOL goneFile = [message[@"expired"] boolValue];
+        cell.fileExpired = goneFile;
         ring.hidden = !uploadingFile;
-        [box viewWithTag:8874].hidden = uploadingFile;
+        [box viewWithTag:8874].hidden = uploadingFile || goneFile;
+        UILabel *badge = (UILabel *)[box viewWithTag:8878];
+        badge.frame = CGRectMake(bubbleWidth - 32, (bubbleH - 20) / 2, 20, 20);
+        badge.hidden = !(goneFile && !uploadingFile);
         CAShapeLayer *arc = (CAShapeLayer *)ring.layer.sublayers.firstObject;
         arc.strokeColor = M3Primary().CGColor;
         arc.strokeEnd = MAX(0.04, MIN(1.0, [message[@"upload_progress"] doubleValue]));
