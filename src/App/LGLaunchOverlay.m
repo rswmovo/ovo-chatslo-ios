@@ -86,6 +86,19 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
+    if (LGKawaiiOn()) {
+        /* 吉伊卡哇版：铺一张贴纸壁纸，页面半透明叠上去 */
+        self.view.backgroundColor = [UIColor clearColor];
+        UIImage *paper = LGKawaiiImage(@"kw_bg.jpg");
+        if (paper) {
+            UIImageView *bg = [[UIImageView alloc] initWithImage:paper];
+            bg.frame = self.view.bounds;
+            bg.contentMode = UIViewContentModeScaleAspectFill;
+            bg.clipsToBounds = YES;
+            bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            [self.view insertSubview:bg atIndex:0];
+        }
+    }
     if (LGConceptUIEnabled()) {
         /* 概念版：主背景换成会动的极光，页面用半透明玻璃叠在上面 */
         self.view.backgroundColor = [UIColor clearColor];
@@ -160,10 +173,22 @@
     self.meNav.delegate = self;
     [self.view addSubview:self.bar];
 
-    if (LGConceptUIEnabled()) {
+    if (LGConceptUIEnabled() || LGKawaiiOn()) {
         for (UINavigationController *nav in @[self.chatNav, self.contactsNav, self.meNav]) {
             nav.view.backgroundColor = [UIColor clearColor];
         }
+    }
+    if (LGKawaiiOn()) {
+        for (UIViewController *page in @[self.chat, self.contacts, self.me]) {
+            page.view.backgroundColor = [UIColor clearColor];
+        }
+    }
+    if (LGKawaiiOn()) {
+        self.bar.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.94];
+        self.bar.layer.shadowColor = [UIColor colorWithRed:0.71 green:0.55 blue:0.55 alpha:1].CGColor;
+        self.bar.layer.shadowOpacity = 0.18;
+        self.bar.layer.shadowRadius = 14;
+        self.bar.layer.shadowOffset = CGSizeMake(0, 5);
     }
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(barStyleChanged)

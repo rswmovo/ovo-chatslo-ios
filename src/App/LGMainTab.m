@@ -437,7 +437,12 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
         item.tag = (NSInteger)i;
         item.userInteractionEnabled = NO;
 
-        UIImageView *icon = [[UIImageView alloc] initWithImage:LGIconImage(symbols[i], 24)];
+        UIImage *kawaiiIcon = nil;
+        if (LGKawaiiOn()) {
+            NSArray *names = @[@"kw_icon_hachi.png", @"kw_icon_chii.png", @"kw_icon_usagi.png"];
+            kawaiiIcon = LGKawaiiImage(i < names.count ? names[i] : names[1]);
+        }
+        UIImageView *icon = [[UIImageView alloc] initWithImage:kawaiiIcon ?: LGIconImage(symbols[i], 24)];
         icon.tag = 100;
         icon.tintColor = M3Variant();
         icon.contentMode = UIViewContentModeScaleAspectFit;
@@ -615,6 +620,18 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
     }
     self.selectedIndex = self.selectedIndex;
     [self setNeedsLayout];
+    if (LGKawaiiOn()) {
+        /* 吉伊卡哇版：底栏固定白奶油，不跟设置里的样式跑 */
+        self.blurView.hidden = YES;
+        if (self.glassHost) { self.glassHost.hidden = YES; }
+        self.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.94];
+        self.indicator.backgroundColor = LGKawaiiColor(4);
+        self.layer.borderWidth = 0;
+        self.layer.shadowColor = [UIColor colorWithRed:0.71 green:0.55 blue:0.55 alpha:1].CGColor;
+        self.layer.shadowOpacity = 0.18;
+        self.layer.shadowRadius = 14;
+        self.layer.shadowOffset = CGSizeMake(0, 5);
+    }
     if (self.conceptOn) {
         /* 概念版：不跟随设置里的底栏样式，光效优先 */
         self.blurView.hidden = YES;
@@ -674,6 +691,12 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
         UIImageView *icon = [item viewWithTag:100];
         UILabel *label = [item viewWithTag:101];
         label.hidden = iconOnly;
+        if (LGKawaiiOn()) {
+            CGFloat side = 30;
+            icon.frame = CGRectMake((slot - side) / 2, 8, side, side);
+            label.frame = CGRectMake(0, 38, slot, 14);
+            continue;
+        }
         if (iconOnly) {
             CGFloat side = (self.style == 9) ? 24 : 26;
             icon.frame = CGRectMake((CGRectGetWidth(item.frame) - side) / 2, (self.bounds.size.height - side) / 2, side, side);
@@ -766,6 +789,15 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
                     [glow.layer removeAnimationForKey:@"conceptBreath"];
                 }
             }
+        }
+        if (LGKawaiiOn()) {
+            icon.tintColor = nil;
+            label.textColor = on ? LGKawaiiColor(5) : LGKawaiiColor(6);
+            label.font = [UIFont systemFontOfSize:10.5 weight:(on ? UIFontWeightBold : UIFontWeightMedium)];
+            [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+                icon.transform = on ? CGAffineTransformMakeScale(1.12, 1.12) : CGAffineTransformMakeScale(0.94, 0.94);
+            } completion:nil];
+            continue;
         }
         icon.tintColor = tint;
         label.textColor = tint;

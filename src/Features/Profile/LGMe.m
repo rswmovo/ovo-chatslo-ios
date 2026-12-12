@@ -303,6 +303,20 @@
     self.view.backgroundColor = M3Surface();
     [self.view addSubview:LBL(CGRectMake(24, 62, 200, 30), @"我的", 26, UIFontWeightBold, M3OnSurface())];
 
+    if (LGKawaiiOn()) {
+        /* 吉伊卡哇版：标题旁蹲一只乌萨奇，纯装饰不挡点击 */
+        UIImageView *sticker = [[UIImageView alloc] initWithImage:LGKawaiiImage(@"k_usagi.png")];
+        sticker.frame = CGRectMake(84, 52, 46, 46);
+        sticker.contentMode = UIViewContentModeScaleAspectFit;
+        sticker.userInteractionEnabled = NO;
+        [self.view addSubview:sticker];
+        CABasicAnimation *tilt = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        tilt.fromValue = @(-0.06); tilt.toValue = @0.06;
+        tilt.duration = 1.6; tilt.autoreverses = YES; tilt.repeatCount = HUGE_VALF;
+        tilt.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [sticker.layer addAnimation:tilt forKey:@"kawaiiTilt"];
+    }
+
     /* 签到挪到右上角：一个日历图标，签到后图标中间打对号并显示「已签到」 */
     CGFloat wTop = self.view.bounds.size.width;
     self.checkinButton = [UIButton buttonWithType:UIButtonTypeSystem];

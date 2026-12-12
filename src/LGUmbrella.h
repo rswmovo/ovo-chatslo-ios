@@ -299,3 +299,4 @@
 #import "Features/Video/VideoComposeViewController+LGPrivate.h"
 #import "LGExterns.h"
 #import "DesignSystem/LGConceptAurora.h"
+#import "DesignSystem/LGKawaii.h"

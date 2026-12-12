@@ -68,6 +68,15 @@ UIViewController *LGTopVisibleController(void) {
                                     withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
     [[AVAudioSession sharedInstance] setActive:YES error:nil];
     LGFontRegisterAll();
+    if (LGKawaiiOn()) {
+        [UIView appearance].tintColor = LGKawaiiColor(3);
+        [UISwitch appearance].onTintColor = LGKawaiiColor(3);
+        [UISlider appearance].minimumTrackTintColor = LGKawaiiColor(3);
+        [UISegmentedControl appearance].selectedSegmentTintColor = LGKawaiiColor(4);
+        [UIActivityIndicatorView appearance].color = LGKawaiiColor(3);
+        [UITableView appearance].separatorColor = [[UIColor colorWithRed:0.85 green:0.79 blue:0.76 alpha:1] colorWithAlphaComponent:0.55];
+        [UINavigationBar appearance].tintColor = LGKawaiiColor(3);
+    }
     if (LGConceptUIEnabled()) {
         /* 概念版：把系统控件的强调色一起染成霓虹，别留系统绿和系统蓝 */
         [UIView appearance].tintColor = M3Primary();
@@ -112,6 +121,10 @@ UIViewController *LGTopVisibleController(void) {
     NSInteger theme = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
     self.window.overrideUserInterfaceStyle = (theme == 2) ? UIUserInterfaceStyleDark
                                         : (theme == 1 ? UIUserInterfaceStyleLight : UIUserInterfaceStyleUnspecified);
+    if (LGKawaiiOn()) {
+        self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+        self.window.backgroundColor = LGKawaiiColor(0);
+    }
     if (LGConceptUIEnabled()) {
         /* 概念版永远是深色：状态栏白字、系统控件深色，跟设置里的浅色选择无关 */
         self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;

@@ -33,6 +33,7 @@ UIColor *LGConceptGlass(CGFloat white, CGFloat alpha) {
 UIColor *LGAdaptive(UIColor *light, UIColor *dark) {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
         /* App 内选择优先：1 浅色 / 2 深色 / 0 跟随系统 */
+        if (LGKawaiiOn()) { return light; }
         if (LGConceptUIEnabled()) { return dark; }
         NSInteger mode = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
         if (mode == 1) { return light; }
@@ -99,6 +100,7 @@ UIColor *LGTone(CGFloat satFactor, CGFloat lightL, CGFloat darkL) {
 }
 
 UIColor *M3Surface(void) {
+    if (LGKawaiiOn()) { return [LGKawaiiColor(0) colorWithAlphaComponent:0.72]; }
     if (LGConceptUIEnabled()) { return LGConceptGlass(0.05, 0.62); }
     UIColor *d = LGTone(0.16, 0.975, 0.075);
     if (d) { return d; }
@@ -106,6 +108,7 @@ UIColor *M3Surface(void) {
                       [UIColor colorWithRed:0.071 green:0.067 blue:0.082 alpha:1.0]);
 }
 UIColor *M3Container(void) {
+    if (LGKawaiiOn()) { return [LGKawaiiColor(1) colorWithAlphaComponent:0.94]; }
     if (LGConceptUIEnabled()) { return LGConceptGlass(0.11, 0.78); }
     UIColor *d = LGTone(0.22, 0.945, 0.135);
     if (d) { return d; }
@@ -113,6 +116,7 @@ UIColor *M3Container(void) {
                       [UIColor colorWithRed:0.129 green:0.125 blue:0.149 alpha:1.0]);
 }
 UIColor *M3High(void) {
+    if (LGKawaiiOn()) { return LGKawaiiColor(2); }
     if (LGConceptUIEnabled()) { return LGConceptGlass(0.19, 0.86); }
     UIColor *d = LGTone(0.28, 0.905, 0.180);
     if (d) { return d; }
@@ -120,6 +124,7 @@ UIColor *M3High(void) {
                       [UIColor colorWithRed:0.169 green:0.165 blue:0.192 alpha:1.0]);
 }
 UIColor *M3Primary(void) {
+    if (LGKawaiiOn()) { return LGKawaiiColor(3); }
     if (LGConceptUIEnabled()) { return LGConceptNeon(1); }
     UIColor *d = LGTone(1.0, 0.42, 0.76);
     if (d) { return d; }
@@ -127,6 +132,7 @@ UIColor *M3Primary(void) {
                       [UIColor colorWithRed:0.796 green:0.737 blue:1.000 alpha:1.0]);
 }
 UIColor *M3PrimaryContainer(void) {
+    if (LGKawaiiOn()) { return LGKawaiiColor(4); }
     if (LGConceptUIEnabled()) { return [LGConceptNeon(1) colorWithAlphaComponent:0.32]; }
     UIColor *d = LGTone(0.55, 0.885, 0.300);
     if (d) { return d; }
@@ -134,6 +140,7 @@ UIColor *M3PrimaryContainer(void) {
                       [UIColor colorWithRed:0.310 green:0.216 blue:0.545 alpha:1.0]);
 }
 UIColor *M3OnSurface(void) {
+    if (LGKawaiiOn()) { return LGKawaiiColor(5); }
     if (LGConceptUIEnabled()) { return [UIColor colorWithRed:0.94 green:0.92 blue:1.0 alpha:1]; }
     UIColor *d = LGTone(0.18, 0.110, 0.905);
     if (d) { return d; }
@@ -142,27 +149,32 @@ UIColor *M3OnSurface(void) {
 }
 /* 气泡配色：按参考实现的主色容器 / 高层面色，不随主题种子漂移 */
 UIColor *M3BubbleMine(void) {
+    if (LGKawaiiOn()) { return LGKawaiiColor(7); }
     if (LGConceptUIEnabled()) { return [UIColor colorWithRed:0.40 green:0.24 blue:0.86 alpha:0.94]; }
     return LGAdaptive([UIColor colorWithRed:0x81/255.0 green:0xA0/255.0 blue:0xEB/255.0 alpha:1.0],
                       [UIColor colorWithRed:0x39/255.0 green:0x42/255.0 blue:0x57/255.0 alpha:1.0]);
 }
 UIColor *M3BubbleMineInk(void) {
+    if (LGKawaiiOn()) { return LGKawaiiColor(5); }
     if (LGConceptUIEnabled()) { return [UIColor colorWithRed:0.96 green:0.94 blue:1.0 alpha:1]; }
     return LGAdaptive([UIColor colorWithRed:0x09/255.0 green:0x15/255.0 blue:0x33/255.0 alpha:1.0],
                       [UIColor colorWithRed:0x8B/255.0 green:0xA8/255.0 blue:0xF0/255.0 alpha:1.0]);
 }
 UIColor *M3BubbleOther(void) {
+    if (LGKawaiiOn()) { return LGKawaiiColor(8); }
     if (LGConceptUIEnabled()) { return LGConceptGlass(0.16, 0.88); }
     return LGAdaptive([UIColor colorWithRed:0xDB/255.0 green:0xDF/255.0 blue:0xE9/255.0 alpha:1.0],
                       [UIColor colorWithRed:0x25/255.0 green:0x26/255.0 blue:0x28/255.0 alpha:1.0]);
 }
 UIColor *M3BubbleOtherInk(void) {
-    if (LGConceptUIEnabled()) { return [UIColor colorWithRed:0.92 green:0.90 blue:1.0 alpha:1]; }
+    if (LGKawaiiOn()) { return LGKawaiiColor(5); }
+    if (LGConceptUIEnabled()) { return [UIColor colorWithRed:0.92 green:0.90 blue:1 alpha:1]; }
     return LGAdaptive([UIColor colorWithRed:0x1C/255.0 green:0x1C/255.0 blue:0x1F/255.0 alpha:1.0],
                       [UIColor colorWithRed:0xE6/255.0 green:0xE9/255.0 blue:0xF0/255.0 alpha:1.0]);
 }
 
 UIColor *M3Variant(void) {
+    if (LGKawaiiOn()) { return LGKawaiiColor(6); }
     if (LGConceptUIEnabled()) { return [UIColor colorWithRed:0.66 green:0.61 blue:0.80 alpha:1]; }
     UIColor *d = LGTone(0.14, 0.400, 0.770);
     if (d) { return d; }

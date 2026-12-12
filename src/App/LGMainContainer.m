@@ -216,12 +216,28 @@
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
 
-    UIImage *appIcon = [UIImage imageNamed:@"Icon-60@3x.png"];
-    if (!appIcon) { appIcon = [UIImage imageNamed:@"Icon-60@2x.png"]; }
-    if (!appIcon) {
+    if (LGKawaiiOn()) {
+        UIImage *hero = LGKawaiiImage(@"k_chii.png");
+        if (hero) {
+            UIImageView *view = [[UIImageView alloc] initWithImage:hero];
+            view.frame = CGRectMake(w / 2 - 70, h / 2 - 170, 140, 140);
+            view.contentMode = UIViewContentModeScaleAspectFit;
+            [self.view addSubview:view];
+            CABasicAnimation *bob = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+            bob.fromValue = @0; bob.toValue = @(-7);
+            bob.duration = 1.1; bob.autoreverses = YES; bob.repeatCount = HUGE_VALF;
+            bob.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+            [view.layer addAnimation:bob forKey:@"kawaiiBob"];
+        }
+    }
+    UIImage *appIcon = LGKawaiiOn() ? nil : [UIImage imageNamed:@"Icon-60@3x.png"];
+    if (!appIcon && !LGKawaiiOn()) { appIcon = [UIImage imageNamed:@"Icon-60@2x.png"]; }
+    if (!appIcon && !LGKawaiiOn()) {
         appIcon = [UIImage imageWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"Icon-60@3x" ofType:@"png"]];
     }
-    if (appIcon) {
+    if (!appIcon && LGKawaiiOn()) {
+        /* 吉伊卡哇版不摆 App 图标，中间留给角色 */
+    } else if (appIcon) {
         UIImageView *logo = [[UIImageView alloc] initWithFrame:CGRectMake(w / 2 - 44, h / 2 - 120, 88, 88)];
         logo.image = appIcon;
         logo.contentMode = UIViewContentModeScaleAspectFill;
@@ -240,7 +256,9 @@
         [logo addSubview:mark];
     }
 
-    UILabel *title = LBL(CGRectMake(24, h / 2 - 20, w - 48, 34), @"ovo-chatslo", 24, UIFontWeightBold, M3OnSurface());
+    UILabel *title = LBL(CGRectMake(24, LGKawaiiOn() ? h / 2 - 6 : h / 2 - 20, w - 48, 34),
+                         LGKawaiiOn() ? @"ovo-chatslo 吉伊卡哇版" : @"ovo-chatslo",
+                         LGKawaiiOn() ? 20 : 24, UIFontWeightBold, M3OnSurface());
     title.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:title];
 
