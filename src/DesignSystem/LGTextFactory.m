@@ -39,6 +39,21 @@ UIButton *BTN(CGRect frame, NSString *title, id target, SEL action) {
 
 UIButton *FILLED(CGRect frame, NSString *title, id target, SEL action) {
     UIButton *button = BTN(frame, title, target, action);
+    if (LGKawaiiOn()) {
+        /* 吉伊卡哇版：按钮做成贴纸片，粉底白描边，字走贴纸字体 */
+        button.backgroundColor = LGKawaiiColor(4);
+        button.layer.cornerRadius = 22;
+        button.layer.borderWidth = 2.5;
+        button.layer.borderColor = [UIColor whiteColor].CGColor;
+        button.layer.shadowColor = [UIColor colorWithRed:0.71 green:0.55 blue:0.55 alpha:1].CGColor;
+        button.layer.shadowOpacity = 0.22;
+        button.layer.shadowRadius = 8;
+        button.layer.shadowOffset = CGSizeMake(0, 4);
+        [button setTitleColor:LGKawaiiColor(5) forState:UIControlStateNormal];
+        UIFont *font = LGKawaiiFont(17, UIFontWeightBold);
+        if (font) { button.titleLabel.font = font; }
+        return button;
+    }
     if (LGIsM3()) {
         button.backgroundColor = M3Primary();
         button.layer.cornerRadius = CGRectGetHeight(frame) / 2;

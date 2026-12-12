@@ -305,7 +305,7 @@
 
     if (LGKawaiiOn()) {
         /* 吉伊卡哇版：标题旁蹲一只乌萨奇，纯装饰不挡点击 */
-        UIImageView *sticker = [[UIImageView alloc] initWithImage:LGKawaiiImage(@"k_usagi.png")];
+        UIImageView *sticker = [[UIImageView alloc] initWithImage:LGKawaiiImage(@"kw_peek_usagi.png")];
         sticker.frame = CGRectMake(84, 52, 46, 46);
         sticker.contentMode = UIViewContentModeScaleAspectFit;
         sticker.userInteractionEnabled = NO;
@@ -478,6 +478,7 @@
         }
         BOOL already = [json[@"already"] boolValue];
         [self_ applyCheckin:YES];
+        if (!already) { LGKawaiiSound(@"kw_success"); }
         LGToast(already ? @"今天已经签过了" : @"签到成功");
     }];
 }

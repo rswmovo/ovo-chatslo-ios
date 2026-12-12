@@ -4,3 +4,10 @@
 BOOL LGKawaiiOn(void);
 UIImage *LGKawaiiImage(NSString *name);
 UIColor *LGKawaiiColor(NSInteger index);
+
+/* 贴纸字体：站酷快乐体，没打进去就返回 nil，调用方回落到系统圆体 */
+UIFont *LGKawaiiFont(CGFloat size, UIFontWeight weight);
+/* 启动时注册一次字体 */
+void LGKawaiiPrepare(void);
+/* 界面音效：kw_click / kw_send / kw_coin / kw_success */
+void LGKawaiiSound(NSString *name);

@@ -439,7 +439,7 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
 
         UIImage *kawaiiIcon = nil;
         if (LGKawaiiOn()) {
-            NSArray *names = @[@"kw_icon_hachi.png", @"kw_icon_chii.png", @"kw_icon_usagi.png"];
+            NSArray *names = @[@"kw_act_hachi.png", @"kw_act_chii.png", @"kw_act_usagi.png"];
             kawaiiIcon = LGKawaiiImage(i < names.count ? names[i] : names[1]);
         }
         UIImageView *icon = [[UIImageView alloc] initWithImage:kawaiiIcon ?: LGIconImage(symbols[i], 24)];
@@ -793,7 +793,7 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
         if (LGKawaiiOn()) {
             icon.tintColor = nil;
             label.textColor = on ? LGKawaiiColor(5) : LGKawaiiColor(6);
-            label.font = [UIFont systemFontOfSize:10.5 weight:(on ? UIFontWeightBold : UIFontWeightMedium)];
+            label.font = LGKawaiiFont(11, on ? UIFontWeightBold : UIFontWeightMedium) ?: [UIFont systemFontOfSize:10.5 weight:(on ? UIFontWeightBold : UIFontWeightMedium)];
             [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
                 icon.transform = on ? CGAffineTransformMakeScale(1.12, 1.12) : CGAffineTransformMakeScale(0.94, 0.94);
             } completion:nil];
@@ -818,6 +818,7 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
     [self setSelectedIndex:index animated:YES];
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [haptic impactOccurred];
+    LGKawaiiSound(@"kw_click");
     if (self.onSelect) { self.onSelect(index); }
 }
 

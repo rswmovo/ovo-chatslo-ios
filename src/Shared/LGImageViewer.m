@@ -545,6 +545,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 }
 
 - (void)applyCoinResult:(NSDictionary *)json pid:(NSInteger)pid {
+    LGKawaiiSound(@"kw_coin");
     for (NSInteger i = 0; i < (NSInteger)self.posts.count; i++) {
         if ([self.posts[i][@"id"] integerValue] != pid) { continue; }
         NSMutableDictionary *post = [self.posts[i] mutableCopy];

@@ -68,6 +68,7 @@ UIViewController *LGTopVisibleController(void) {
                                     withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
     [[AVAudioSession sharedInstance] setActive:YES error:nil];
     LGFontRegisterAll();
+    LGKawaiiPrepare();
     if (LGKawaiiOn()) {
         [UIView appearance].tintColor = LGKawaiiColor(3);
         [UISwitch appearance].onTintColor = LGKawaiiColor(3);

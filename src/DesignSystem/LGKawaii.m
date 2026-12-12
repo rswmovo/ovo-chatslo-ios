@@ -1,4 +1,6 @@
 #import "LGUmbrella.h"
+#import <AudioToolbox/AudioToolbox.h>
+#import <CoreText/CoreText.h>
 
 #pragma mark - 吉伊卡哇皮肤
 
@@ -38,4 +40,64 @@ UIColor *LGKawaiiColor(NSInteger index) {
         case 10: return [UIColor colorWithRed:1.00 green:0.914 blue:0.690 alpha:1];  /* 乌萨奇黄 */
         default: return [UIColor colorWithRed:1.00 green:0.992 blue:0.969 alpha:1];
     }
+}
+
+#pragma mark - 字体
+
+static BOOL gKawaiiFontReady = NO;
+
+void LGKawaiiPrepare(void) {
+    if (gKawaiiFontReady) { return; }
+    gKawaiiFontReady = YES;
+    if (!LGKawaiiOn()) { return; }
+    NSString *path = [[NSBundle mainBundle] pathForResource:@"zk" ofType:@"ttf"];
+    if (!path.length) { return; }
+    CFErrorRef error = NULL;
+    CTFontManagerRegisterFontsForURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],
+                                     kCTFontManagerScopeProcess, &error);
+    if (error) { CFRelease(error); }
+}
+
+UIFont *LGKawaiiFont(CGFloat size, UIFontWeight weight) {
+    static NSString *postScriptName = nil;
+    static BOOL looked = NO;
+    if (!looked) {
+        looked = YES;
+        LGKawaiiPrepare();
+        for (NSString *family in [UIFont familyNames]) {
+            if ([family.lowercaseString containsString:@"zcool"]) {
+                NSArray *names = [UIFont fontNamesForFamilyName:family];
+                if (names.count) { postScriptName = names.firstObject; break; }
+            }
+        }
+    }
+    if (!postScriptName.length) { return nil; }
+    UIFont *font = [UIFont fontWithName:postScriptName size:size];
+    if (!font) { return nil; }
+    if (weight >= UIFontWeightSemibold) {
+        UIFontDescriptor *desc = [font.fontDescriptor fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitBold];
+        UIFont *bold = desc ? [UIFont fontWithDescriptor:desc size:size] : nil;
+        return bold ?: font;
+    }
+    return font;
+}
+
+#pragma mark - 音效
+
+void LGKawaiiSound(NSString *name) {
+    if (!LGKawaiiOn() || !name.length) { return; }
+    static NSMutableDictionary *cache = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
+    NSNumber *boxed = cache[name];
+    if (!boxed) {
+        NSString *path = [[NSBundle mainBundle] pathForResource:name ofType:@"wav"];
+        if (!path.length) { return; }
+        SystemSoundID sound = 0;
+        OSStatus status = AudioServicesCreateSystemSoundID((__bridge CFURLRef)[NSURL fileURLWithPath:path], &sound);
+        if (status != kAudioServicesNoError) { return; }
+        boxed = @(sound);
+        cache[name] = boxed;
+    }
+    AudioServicesPlaySystemSound((SystemSoundID)boxed.unsignedIntValue);
 }

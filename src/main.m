@@ -15100,6 +15100,7 @@ static void LGWarmupSocial(void) {
                     message[@"pending"] = @NO;
                     NSString *sid = STR(json[@"id"]);
                     if (sid.length) { message[@"id"] = sid; }
+                    LGKawaiiSound(@"kw_send");
                 }
                 break;
             }

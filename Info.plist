@@ -31,7 +31,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.0.3</string>
+	<string>3.0.4</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
 		<string>iPhoneOS</string>
@@ -48,7 +48,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>403</string>
+	<string>404</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>mqqapi</string>
@@ -58,6 +58,10 @@
 		<string>mqqwpa</string>
 		<string>mqzone</string>
 		<string>wtloginmqq2</string>
+	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>zk.ttf</string>
 	</array>
 	<key>LGKawaiiUI</key>
 	<true/>

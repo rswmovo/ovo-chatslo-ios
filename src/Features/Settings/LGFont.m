@@ -25,6 +25,11 @@ UIFont *LGStyledFont(UIFont *base) {
     NSString *family = LGSelectedFont();
     if (!base) { return base; }
     if (!family.length) {
+        /* 吉伊卡哇版：优先用打进去的贴纸字体，缺字或无字体时回落圆体 */
+        if (LGKawaiiOn()) {
+            UIFont *sticker = LGKawaiiFont(base.pointSize, base.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold ? UIFontWeightBold : UIFontWeightRegular);
+            if (sticker) { return sticker; }
+        }
         /* 概念版：没上传自定义字体时，整套界面换圆体（拉丁与数字变圆，中文随系统） */
         if (!LGConceptUIEnabled() && !LGKawaiiOn()) { return base; }
         UIFontDescriptor *rounded = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];

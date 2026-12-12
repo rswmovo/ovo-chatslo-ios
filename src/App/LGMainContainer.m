@@ -217,10 +217,10 @@
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
 
     if (LGKawaiiOn()) {
-        UIImage *hero = LGKawaiiImage(@"k_chii.png");
+        UIImage *hero = LGKawaiiImage(@"kw_big_hug.png");
         if (hero) {
             UIImageView *view = [[UIImageView alloc] initWithImage:hero];
-            view.frame = CGRectMake(w / 2 - 70, h / 2 - 170, 140, 140);
+            view.frame = CGRectMake(w / 2 - 78, h / 2 - 178, 156, 156);
             view.contentMode = UIViewContentModeScaleAspectFit;
             [self.view addSubview:view];
             CABasicAnimation *bob = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
