@@ -6167,7 +6167,8 @@ static NSString *LGContentWithoutTags(NSString *content) {
         @"外观": @"外观与数据",
         @"更换字体": @"外观与数据", @"相册与存储空间": @"外观与数据",
         @"修改密码": @"安全与关于", @"绑定邮箱": @"安全与关于", @"应用锁": @"安全与关于",
-        @"关于": @"更多", @"自动更新": @"更多"
+        @"关于": @"更多", @"自动更新": @"更多",
+        @"退出登录": @"账号操作"
     };
     CGFloat cardW = w - 32;
     CGFloat y = 10;
@@ -6232,15 +6233,7 @@ static NSString *LGContentWithoutTags(NSString *content) {
     }
     scroll.contentSize = CGSizeMake(w, y + 24);
 
-    /* 退出登录固定在最下面，永远看得见 */
-    UIButton *logout = BTN(CGRectMake(16, self.view.bounds.size.height - 108, w - 32, 40), @"退出登录", self, @selector(logoutTapped));
-    logout.backgroundColor = [UIColor clearColor];
-    [logout setTitleColor:[UIColor colorWithRed:0.72 green:0.15 blue:0.12 alpha:1.0] forState:UIControlStateNormal];
-    logout.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    logout.layer.cornerRadius = 0;
-    logout.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
-    logout.tag = 8902;
-    [self.view addSubview:logout];
+    /* 退出登录作为列表最后一行，随列表滚动，不会被底栏挡住 */
 }
 
 - (NSArray *)featureItems {
@@ -6293,6 +6286,13 @@ static NSString *LGContentWithoutTags(NSString *content) {
 }
 
 - (void)logoutTapped {
+    UIAlertController *ask = [UIAlertController alertControllerWithTitle:@"退出登录" message:@"退出后需要重新输入账号密码" preferredStyle:UIAlertControllerStyleAlert];
+    [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [ask addAction:[UIAlertAction actionWithTitle:@"退出" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self doLogout]; }]];
+    [self presentViewController:ask animated:YES completion:nil];
+}
+
+- (void)doLogout {
     LGChatResetAll();
     [LGSession clear];
     if (self.onLogout) { self.onLogout(); }
@@ -18783,7 +18783,23 @@ static void LGGroupPrefetch(NSInteger gid) {
       completion:^(NSDictionary *json, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             LGToast(error ? error.localizedDescription : ([json[@"ok"] isEqual:@NO] ? STR(json[@"error"]) : @"密码已修改"));
-            if (!error && [json[@"ok"] isEqual:@YES]) { [weakSelf.navigationController popViewControllerAnimated:YES]; }
+            if (!error && [json[@"ok"] isEqual:@YES]) {
+                (void)weakSelf;
+                /* 服务端改密后旧登录态失效，直接回登录页 */
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    LGChatResetAll();
+                    [LGSession clear];
+                    UIWindow *win = UIApplication.sharedApplication.windows.firstObject ?: UIApplication.sharedApplication.keyWindow;
+                    if (win) {
+                        Class ac = NSClassFromString(@"AccountViewController");
+                        id rootVC = nil;
+                        if (ac) { rootVC = ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)((id)ac, @selector(alloc)), @selector(init)); }
+                        if (rootVC) { win.rootViewController = (UIViewController *)rootVC; }
+                        [UIView transitionWithView:win duration:0.3 options:UIViewAnimationOptionTransitionCrossDissolve
+                                        animations:^{ [win makeKeyAndVisible]; } completion:nil];
+                    }
+                });
+            }
         });
     }];
 }
