@@ -12063,6 +12063,7 @@ static id gFileExportHelper = nil;
 
 @interface LGForwardViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 @property (nonatomic, copy) NSString *text;
+@property (nonatomic, strong) NSDictionary *payload;
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) NSArray *friends;
 @property (nonatomic, copy) NSString *keyword;
@@ -12221,8 +12222,16 @@ static id gFileExportHelper = nil;
     __weak typeof(self) weakSelf = self;
     __block NSInteger left = (NSInteger)ids.count;
     __block BOOL anyOk = NO;
+    NSString *fwdType = STR(self.payload[@"type"]);
+    if (!fwdType.length) { fwdType = @"text"; }
+    NSDictionary *extra = [self.payload[@"extra"] isKindOfClass:[NSDictionary class]] ? self.payload[@"extra"] : @{};
     for (NSNumber *uid in ids) {
-        [LGAPI post:@"/send" body:@{@"to": uid, @"content": text, @"type": @"text"}
+        NSMutableDictionary *body = [NSMutableDictionary dictionary];
+        body[@"to"] = uid;
+        body[@"content"] = text;
+        body[@"type"] = fwdType;
+        [extra enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) { body[k] = v; }];
+        [LGAPI post:@"/send" body:body
          completion:^(NSDictionary *json, NSError *error) {
             if (!error && [json[@"ok"] boolValue] != NO) { anyOk = YES; }
             left -= 1;
@@ -13073,9 +13082,17 @@ static void LGWarmupSocial(void) {
 
 - (void)forwardMessage:(NSDictionary *)message {
     NSString *text = STR(message[@"content"]);
-    if (!text.length) { LGToast(@"这条消息没有可转发的文字"); return; }
+    NSString *fwdType = STR(message[@"type"]);
+    if (!fwdType.length) { fwdType = @"text"; }
+    NSMutableDictionary *extra = [NSMutableDictionary dictionary];
+    for (NSString *key in @[@"image", @"video", @"audio", @"card", @"file", @"sticker_sid", @"sticker_url", @"sid", @"sticker_type"]) {
+        if (message[key]) { extra[key] = message[key]; }
+    }
+    if (!text.length && ![fwdType isEqualToString:@"text"]) { text = @""; }
+    if (!text.length && [fwdType isEqualToString:@"text"]) { LGToast(@"这条消息没有可转发的内容"); return; }
     LGForwardViewController *page = [[LGForwardViewController alloc] init];
     page.text = text;
+    page.payload = @{@"type": fwdType, @"extra": extra};
     page.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:page animated:YES completion:nil];
 }
@@ -14244,7 +14261,16 @@ static void LGWarmupSocial(void) {
 - (void)sendFileAtURL:(NSURL *)url {
     if (!url) { return; }
     [url startAccessingSecurityScopedResource];
-    NSData *data = [NSData dataWithContentsOfURL:url];
+    /* 先看大小再读，GB 级文件直接整块读进内存会当场炸掉 */
+    NSNumber *bytes = nil;
+    [url getResourceValue:&bytes forKey:NSURLFileSizeKey error:nil];
+    unsigned long long fileSize = bytes.unsignedLongLongValue;
+    if (fileSize > 100ULL * 1024 * 1024) {
+        [url stopAccessingSecurityScopedResource];
+        LGToast([NSString stringWithFormat:@"文件 %.1f MB，超过 100MB 上限", fileSize / 1048576.0]);
+        return;
+    }
+    NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil];
     [url stopAccessingSecurityScopedResource];
     if (!data.length) { LGToast(@"文件读取失败"); return; }
     if (data.length > 100 * 1024 * 1024) { LGToast(@"文件不能超过 100MB"); return; }
@@ -15809,58 +15835,58 @@ static void LGToast(NSString *text) {
     [self.view addSubview:back];
     [self.view addSubview:LBL(CGRectMake(56, 54, w - 120, 32), @"添加好友", 22, UIFontWeightBold, M3OnSurface())];
 
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, 108, w - 32, 200)];
-    card.backgroundColor = M3Container();
-    card.layer.cornerRadius = 20;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    [self.view addSubview:card];
-
-    self.uidField = FIELD(CGRectMake(16, 16, w - 64, 44), @"对方 UID", NO);
-    self.uidField.keyboardType = UIKeyboardTypeNumberPad;
+    UIView *searchBox = [[UIView alloc] initWithFrame:CGRectMake(16, 100, w - 32, 42)];
+    searchBox.backgroundColor = M3High();
+    searchBox.layer.cornerRadius = 21;
+    searchBox.layer.cornerCurve = kCACornerCurveContinuous;
+    [self.view addSubview:searchBox];
+    UIImageView *mag = [[UIImageView alloc] initWithFrame:CGRectMake(14, 12, 18, 18)];
+    mag.image = LGIconImage(@"magnifyingglass", 17);
+    mag.tintColor = M3Variant();
+    [searchBox addSubview:mag];
+    self.uidField = FIELD(CGRectMake(40, 0, w - 32 - 48, 42), @"搜索昵称或 UID", NO);
+    self.uidField.backgroundColor = [UIColor clearColor];
     self.uidField.delegate = self;
-    [card addSubview:self.uidField];
+    [self.uidField addTarget:self action:@selector(queryChanged) forControlEvents:UIControlEventEditingChanged];
+    [searchBox addSubview:self.uidField];
 
-    self.msgField = FIELD(CGRectMake(16, 72, w - 64, 44), @"验证消息（可留空）", NO);
-    self.msgField.delegate = self;
-    [card addSubview:self.msgField];
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 152, w, self.view.bounds.size.height - 152) style:UITableViewStylePlain];
+    self.table.backgroundColor = [UIColor clearColor];
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.rowHeight = 64;
+    self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    [self.view addSubview:self.table];
 
-    [card addSubview:LBL(CGRectMake(16, 128, w - 64, 18), @"输入对方 UID 即可发送好友请求，对方同意后出现在好友列表。",
-                         11.5, UIFontWeightRegular, M3Variant())];
-
-    UIButton *send = FILLED(CGRectMake(16, 232, w - 32, 48), @"发送好友请求", self, @selector(sendTapped));
-    [self.view addSubview:send];
-
-    self.table = nil;
     self.candidates = @[];
+    [self loadUsers];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
-    if (self.table) { self.table.frame = CGRectMake(0, 194, w, self.view.bounds.size.height - 194); }
+    self.table.frame = CGRectMake(0, 152, w, self.view.bounds.size.height - 152);
 }
 
-- (BOOL)textFieldShouldReturn:(UITextField *)textField {
-    [textField resignFirstResponder];
-    return YES;
+- (BOOL)textFieldShouldReturn:(UITextField *)textField { [textField resignFirstResponder]; return YES; }
+
+- (void)queryChanged {
+    [self.table reloadData];
 }
 
-- (void)addFriendTapped {
-    FriendRequestViewController *page = [[FriendRequestViewController alloc] init];
-    [self.navigationController pushViewController:page animated:YES];
-}
-
-- (void)loadCandidates {
+- (void)loadUsers {
     __weak typeof(self) weakSelf = self;
-    [LGAPI get:@"/friends" completion:^(NSDictionary *json, NSError *error) {
+    [LGAPI get:@"/users" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
-        if (!self_) { return; }
-        NSArray *users = [json[@"friends"] isKindOfClass:[NSArray class]] ? json[@"friends"] : @[];
+        if (!self_ || error) { return; }
+        NSArray *users = [json[@"users"] isKindOfClass:[NSArray class]] ? json[@"users"] : @[];
         NSMutableArray *list = [NSMutableArray array];
+        NSInteger me = [STR(LGMeId()) integerValue];
         for (NSDictionary *user in users) {
             if (![user isKindOfClass:[NSDictionary class]]) { continue; }
             NSString *uid = STR(user[@"id"]);
-            if (!uid.length) { continue; }
+            if (!uid.length || [uid integerValue] == me) { continue; }
             [list addObject:user];
         }
         self_.candidates = list;
@@ -15868,52 +15894,78 @@ static void LGToast(NSString *text) {
     }];
 }
 
+- (NSArray *)filtered {
+    NSString *q = [[self.uidField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
+    if (!q.length) { return self.candidates; }
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *user in self.candidates) {
+        NSString *name = STR(user[@"name"]);
+        NSString *uid = STR(user[@"id"]);
+        if ([[name lowercaseString] containsString:q] || [uid containsString:q]) { [out addObject:user]; }
+    }
+    return out;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.candidates.count;
+    return [self filtered].count;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"cand"];
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"friendSearch"];
     if (!cell) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"cand"];
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"friendSearch"];
         cell.backgroundColor = [UIColor clearColor];
-        cell.textLabel.textColor = M3OnSurface();
-        cell.detailTextLabel.textColor = M3Variant();
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
-    NSDictionary *user = self.candidates[indexPath.row];
-    cell.textLabel.text = STR(user[@"name"]);
-    cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"UID %@", STR(user[@"id"])];
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    for (UIView *old in cell.contentView.subviews) { [old removeFromSuperview]; }
+    NSDictionary *user = [self filtered][indexPath.row];
+    NSString *name = STR(user[@"name"]);
+    if (!name.length) { name = @"用户"; }
+
+    UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake(16, 12, 40, 40)];
+    avatar.backgroundColor = M3PrimaryContainer();
+    avatar.layer.cornerRadius = 20;
+    avatar.clipsToBounds = YES;
+    avatar.contentMode = UIViewContentModeScaleAspectFill;
+    [cell.contentView addSubview:avatar];
+    NSString *av = AbsoluteURL(STR(user[@"avatar"]));
+    if (av.length) {
+        [LGMedia imageFor:av completion:^(UIImage *image) { if (image) { avatar.image = image; } }];
+    } else {
+        UILabel *initial = LBL(avatar.bounds, name.length ? [name substringToIndex:1] : @"?", 17, UIFontWeightSemibold, M3Primary());
+        initial.textAlignment = NSTextAlignmentCenter;
+        [avatar addSubview:initial];
+    }
+
+    [cell.contentView addSubview:LBL(CGRectMake(68, 12, tableView.bounds.size.width - 160, 20), name, 15, UIFontWeightMedium, M3OnSurface())];
+    [cell.contentView addSubview:LBL(CGRectMake(68, 33, tableView.bounds.size.width - 160, 16), [NSString stringWithFormat:@"UID %@", STR(user[@"id"])], 11, UIFontWeightRegular, M3Variant())];
+
+    UIButton *add = FILLED(CGRectMake(tableView.bounds.size.width - 88, 16, 72, 32), @"添加", self, @selector(addTapped:));
+    add.tag = [STR(user[@"id"]) integerValue];
+    add.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    [cell.contentView addSubview:add];
     return cell;
 }
 
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NSDictionary *user = self.candidates[indexPath.row];
-    self.uidField.text = STR(user[@"id"]);
+- (void)addTapped:(UIButton *)sender {
+    NSInteger uid = sender.tag;
+    if (uid <= 0) { return; }
+    sender.enabled = NO;
+    [LGAPI post:@"/friend_req" body:@{@"to": @(uid), @"msg": @""} completion:^(NSDictionary *json, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            sender.enabled = YES;
+            BOOL ok = !error && [json[@"ok"] boolValue] != NO;
+            LGToast(ok ? @"请求已发送" : (STR(json[@"error"]).length ? STR(json[@"error"]) : @"发送失败"));
+            if (ok) { [sender setTitle:@"已发送" forState:UIControlStateNormal]; sender.alpha = 0.5; }
+        });
+    }];
 }
 
 - (void)backTapped {
     [self.navigationController popViewControllerAnimated:YES];
 }
 
-- (void)sendTapped {
-    NSString *uid = self.uidField.text;
-    if (!uid.length) { LGToast(@"先填对方 UID"); return; }
-    __weak typeof(self) weakSelf = self;
-    [LGAPI post:@"/friend_req" body:@{@"to": @([uid integerValue]), @"msg": self.msgField.text ?: @""}
-      completion:^(NSDictionary *json, NSError *error) {
-        NSString *text = error ? error.localizedDescription : (STR(json[@"error"]).length ? STR(json[@"error"]) : @"请求已发送");
-        dispatch_async(dispatch_get_main_queue(), ^{
-            LGToast(text);
-            if (!error && [json[@"ok"] isEqual:@YES]) {
-                [weakSelf.navigationController popViewControllerAnimated:YES];
-                if (weakSelf.onDone) { weakSelf.onDone(); }
-            }
-        });
-    }];
-}
+- (void)sendTapped {}
 
 @end
 
@@ -21278,7 +21330,7 @@ static NSString *LGChatMediaDir(void) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.07 green:0.06 blue:0.09 alpha:1.0];
+    self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
 
     UIImage *appIcon = [UIImage imageNamed:@"Icon-60@3x.png"];
@@ -21305,12 +21357,11 @@ static NSString *LGChatMediaDir(void) {
         [logo addSubview:mark];
     }
 
-    UILabel *title = LBL(CGRectMake(24, h / 2 - 20, w - 48, 34), @"ovo-chatslo", 24, UIFontWeightBold, [UIColor whiteColor]);
+    UILabel *title = LBL(CGRectMake(24, h / 2 - 20, w - 48, 34), @"ovo-chatslo", 24, UIFontWeightBold, M3OnSurface());
     title.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:title];
 
-    UILabel *status = LBL(CGRectMake(24, h / 2 + 14, w - 48, 20), @"正在检查登录状态…", 13, UIFontWeightRegular,
-                          [UIColor colorWithWhite:1 alpha:0.6]);
+    UILabel *status = LBL(CGRectMake(24, h / 2 + 14, w - 48, 20), @"正在检查登录状态…", 13, UIFontWeightRegular, M3Variant());
     status.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:status];
 
@@ -23666,6 +23717,9 @@ static UIStatusBarStyle LGAuthStatusBar(UIViewController *vc) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    NSInteger lgTheme = [[NSUserDefaults standardUserDefaults] integerForKey:@"lg.theme"];
+    self.overrideUserInterfaceStyle = (lgTheme == 2) ? UIUserInterfaceStyleDark
+                                    : (lgTheme == 1 ? UIUserInterfaceStyleLight : UIUserInterfaceStyleUnspecified);
     self.view.backgroundColor = LGAuthBG();
 
     CGFloat w = self.view.bounds.size.width;
