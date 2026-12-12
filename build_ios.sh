@@ -1,0 +1,40 @@
+#!/bin/bash
+# iOS 构建：编译 src 下全部模块 → 链接 → 打包 ipa
+set -e
+cd "$(dirname "$0")"
+
+ZIG=/home/user/Doubao/chats/11653067483933442/toolchain/zigpkg/ziglang/zig
+SDK=/home/user/Doubao/chats/11653067483933442/toolchain/sdks/repo/iPhoneOS14.5.sdk
+LD=/home/user/Doubao/chats/11653067483933442/toolchain/swift-5.10-RELEASE-ubuntu22.04/usr/bin/ld64.lld
+OBJ=build/obj
+APP=Payload/LiquidGlass.app
+
+rm -rf "$OBJ"
+mkdir -p "$OBJ" "$APP"
+
+CFLAGS="-target aarch64-ios.14.0 -isysroot $SDK -I $SDK/usr/include -F $SDK/System/Library/Frameworks -I src -fobjc-arc -O2 -w -c"
+
+find src/App src/Core src/DesignSystem src/Shared src/Features -name '*.m' | sort > build/files.txt
+echo "源文件 $(wc -l < build/files.txt) 个"
+
+compile_one() {
+  f="$1"
+  o="$OBJ/$(echo "$f" | sed 's#src/##; s#/#_#g; s#\.m$#.o#')"
+  $ZIG cc $CFLAGS "$f" -o "$o" 2> "$o.log" || { echo "FAIL $f"; cat "$o.log"; exit 1; }
+}
+export -f compile_one
+export ZIG SDK OBJ CFLAGS
+cat build/files.txt | xargs -P 8 -I{} bash -c 'compile_one "$@"' _ {}
+
+echo "编译完成，链接…"
+FRAMEWORKS="-framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
+-framework AVFoundation -framework AudioToolbox -framework Photos -framework PhotosUI \
+-framework CoreImage -framework Security -framework CoreText -framework ImageIO -framework CoreMedia \
+-framework MobileCoreServices -framework UniformTypeIdentifiers -framework WebKit \
+-framework LocalAuthentication -framework Speech -framework UserNotifications"
+
+$LD -arch arm64 -platform_version ios 14.0 14.0 -o "$APP/LiquidGlass" $OBJ/*.o \
+  -F "$SDK/System/Library/Frameworks" $FRAMEWORKS \
+  -lSystem -lobjc -L "$SDK/usr/lib"
+
+echo "链接完成：$(ls -lh "$APP/LiquidGlass" | awk '{print $5}')"

@@ -1,0 +1,465 @@
+#import "LGUmbrella.h"
+
+#pragma mark - 自动更新（GitHub Release）
+
+NSString *LGAppVersion(void) {
+    NSString *v = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    return v.length ? v : @"1.0";
+}
+
+BOOL LGVersionNewer(NSString *remote, NSString *local) {
+    if (!remote.length) { return NO; }
+    NSArray *a = [remote componentsSeparatedByString:@"."];
+    NSArray *b = [(local.length ? local : @"0") componentsSeparatedByString:@"."];
+    NSUInteger n = MAX(a.count, b.count);
+    for (NSUInteger i = 0; i < n; i++) {
+        NSInteger x = i < a.count ? [a[i] integerValue] : 0;
+        NSInteger y = i < b.count ? [b[i] integerValue] : 0;
+        if (x != y) { return x > y; }
+    }
+    return NO;
+}
+
+UIViewController *LGUpdateTopController(void) {
+    UIWindow *window = nil;
+    for (UIWindow *w in [UIApplication sharedApplication].windows) {
+        if (w.isKeyWindow) { window = w; break; }
+    }
+    if (!window) { window = [UIApplication sharedApplication].windows.firstObject; }
+    UIViewController *top = window.rootViewController;
+    while (top) {
+        if (top.presentedViewController) { top = top.presentedViewController; }
+        else if ([top isKindOfClass:[UINavigationController class]]) { top = ((UINavigationController *)top).topViewController; }
+        else if ([top isKindOfClass:[UITabBarController class]]) { top = ((UITabBarController *)top).selectedViewController; }
+        else { break; }
+    }
+    return top;
+}
+
+void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NSString *body, NSString *error)) {
+    NSURL *url = [NSURL URLWithString:@"https://api.github.com/repos/rswmovo/ovo-chatslo-ios/releases/latest"];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    [req setTimeoutInterval:15];
+    [req setValue:[NSString stringWithFormat:@"ovo-chatslo-ios/%@", LGAppVersion()] forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        if (err) { if (done) { done(nil, nil, nil, nil, err.localizedDescription ?: @"网络错误"); } return; }
+        NSInteger code = [(NSHTTPURLResponse *)resp statusCode];
+        if (code != 200) { if (done) { done(nil, nil, nil, nil, [NSString stringWithFormat:@"服务器返回 %ld", (long)code]); } return; }
+        NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if (![json isKindOfClass:[NSDictionary class]]) { if (done) { done(nil, nil, nil, nil, @"数据解析失败"); } return; }
+        NSString *tag = STR(json[@"tag_name"]);
+        if ([tag hasPrefix:@"v"] || [tag hasPrefix:@"V"]) { tag = [tag substringFromIndex:1]; }
+        NSString *ipa = @"";
+        for (NSDictionary *asset in json[@"assets"]) {
+            if (![asset isKindOfClass:[NSDictionary class]]) { continue; }
+            NSString *name = [STR(asset[@"name"]) lowercaseString];
+            if ([name hasSuffix:@".ipa"]) { ipa = STR(asset[@"browser_download_url"]); break; }
+        }
+        if (done) { done(tag, ipa, STR(json[@"html_url"]), STR(json[@"body"]), nil); }
+    }] resume];
+}
+
+
+@implementation LGBlockButton
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) { [self addTarget:self action:@selector(lgHandleTap) forControlEvents:UIControlEventTouchUpInside]; }
+    return self;
+}
+- (void)lgHandleTap { if (self.tapBlock) { self.tapBlock(); } }
+@end
+
+
+#pragma mark - 应用内下载新版本
+
+
+
+@implementation LGUpdateDownloader
+
++ (instancetype)shared {
+    static LGUpdateDownloader *one = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ one = [[LGUpdateDownloader alloc] init]; });
+    return one;
+}
+
+- (void)startURL:(NSString *)urlString title:(NSString *)title {
+    if (!urlString.length) { LGToast(@"下载地址无效"); return; }
+    UIViewController *top = LGUpdateTopController();
+    if (!top) { return; }
+    [self dismissUI];
+
+    self.fileName = [NSString stringWithFormat:@"ovo-chatslo-%@.ipa", title.length ? title : @"latest"];
+
+    UIView *overlay = [[UIView alloc] initWithFrame:top.view.bounds];
+    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    overlay.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    [top.view addSubview:overlay];
+    self.overlay = overlay;
+
+    CGFloat width = MIN(top.view.bounds.size.width - 80, 280);
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake((top.view.bounds.size.width - width) / 2, 0, width, 158)];
+    card.backgroundColor = M3Surface();
+    card.layer.cornerRadius = 24;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.center = overlay.center;
+    [overlay addSubview:card];
+
+    [card addSubview:LBL(CGRectMake(20, 20, width - 40, 24),
+                         [NSString stringWithFormat:@"正在下载 %@", title.length ? title : @"新版本"],
+                         15, UIFontWeightSemibold, M3OnSurface())];
+    UIProgressView *bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    bar.frame = CGRectMake(20, 62, width - 40, 6);
+    bar.progressTintColor = M3Primary();
+    bar.trackTintColor = M3High();
+    bar.layer.cornerRadius = 3;
+    bar.clipsToBounds = YES;
+    [card addSubview:bar];
+    self.bar = bar;
+
+    UILabel *pct = LBL(CGRectMake(20, 76, width - 40, 18), @"0%", 11, UIFontWeightRegular, M3Variant());
+    [card addSubview:pct];
+    self.progressLabel = pct;
+
+    LGBlockButton *cancel = [LGBlockButton buttonWithType:UIButtonTypeSystem];
+    cancel.frame = CGRectMake(width - 96, 104, 76, 34);
+    cancel.backgroundColor = M3High();
+    cancel.layer.cornerRadius = 17;
+    cancel.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [cancel setTitle:@"取消" forState:UIControlStateNormal];
+    [cancel setTitleColor:M3Variant() forState:UIControlStateNormal];
+    __weak typeof(self) weakSelf = self;
+    cancel.tapBlock = ^{ [weakSelf cancel]; };
+    [card addSubview:cancel];
+
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration defaultSessionConfiguration];
+    config.timeoutIntervalForRequest = 60;
+    self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:[NSOperationQueue mainQueue]];
+    self.task = [self.session downloadTaskWithURL:[NSURL URLWithString:urlString]];
+    [self.task resume];
+}
+
+- (void)cancel {
+    if (self.task) { [self.task cancel]; }
+    [self dismissUI];
+}
+
+- (void)dismissUI {
+    [self.overlay removeFromSuperview];
+    self.overlay = nil;
+    self.session = nil;
+    self.task = nil;
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
+      didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
+totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
+    if (totalBytesExpectedToWrite <= 0) { return; }
+    CGFloat p = (CGFloat)totalBytesWritten / (CGFloat)totalBytesExpectedToWrite;
+    self.bar.progress = p;
+    self.progressLabel.text = [NSString stringWithFormat:@"%.0f%%  ·  %.1f MB", p * 100, totalBytesWritten / 1048576.0];
+}
+
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
+didFinishDownloadingToURL:(NSURL *)location {
+    NSString *dest = [NSTemporaryDirectory() stringByAppendingPathComponent:self.fileName];
+    [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+    NSError *err = nil;
+    BOOL ok = [[NSFileManager defaultManager] moveItemAtURL:location toURL:[NSURL fileURLWithPath:dest] error:&err];
+    if (!ok) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self dismissUI];
+            LGToast(@"保存失败，请重试");
+        });
+        return;
+    }
+    self.savedURL = [NSURL fileURLWithPath:dest];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self finish];
+    });
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    if (error) {
+        [self dismissUI];
+        if (error.code != NSURLErrorCancelled) { LGToast(@"下载失败，请检查网络"); }
+    }
+}
+
+- (void)finish {
+    [self dismissUI];
+    UIViewController *top = LGUpdateTopController();
+    if (!top || !self.savedURL) { return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"下载完成"
+                                                                  message:self.fileName
+                                                           preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存到「文件」" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf exportToFiles];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"用其他应用打开" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf openInOtherApp];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    if (alert.popoverPresentationController) {
+        alert.popoverPresentationController.sourceView = top.view;
+        alert.popoverPresentationController.sourceRect = CGRectMake(top.view.bounds.size.width / 2, top.view.bounds.size.height, 1, 1);
+    }
+    [top presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)exportToFiles {
+    UIViewController *top = LGUpdateTopController();
+    if (!top || !self.savedURL) { return; }
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[self.savedURL] asCopy:YES];
+    picker.delegate = self;
+    [top presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    LGToast(@"已保存到「文件」");
+}
+
+- (void)openInOtherApp {
+    UIViewController *top = LGUpdateTopController();
+    if (!top || !self.savedURL) { return; }
+    gLGShareDoc = [UIDocumentInteractionController interactionControllerWithURL:self.savedURL];
+    gLGShareDoc.UTI = @"com.apple.itunes.ipa";
+    BOOL shown = [gLGShareDoc presentOpenInMenuFromRect:CGRectMake(top.view.bounds.size.width / 2, top.view.bounds.size.height - 60, 1, 1)
+                                                 inView:top.view animated:YES];
+    if (!shown) { LGToast(@"没有可打开该文件的应用"); }
+}
+
+@end
+
+void LGUpdateShowSheet(NSString *tag, NSString *target, NSString *body) {
+    UIViewController *top = LGUpdateTopController();
+    if (!top) { return; }
+    UIView *overlay = [[UIView alloc] initWithFrame:top.view.bounds];
+    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    overlay.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    overlay.tag = 9911;
+    overlay.alpha = 0;
+
+    CGFloat width = MIN(top.view.bounds.size.width - 72, 330);
+    UIFont *noteFont = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
+    CGFloat noteMaxH = MIN(320, top.view.bounds.size.height - 260);
+    CGSize noteSize = body.length
+        ? [body boundingRectWithSize:CGSizeMake(width - 44, noteMaxH)
+                             options:(NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading)
+                          attributes:@{NSFontAttributeName: noteFont} context:nil].size
+        : CGSizeZero;
+    CGFloat bodyH = body.length ? MAX(36, ceil(noteSize.height) + 4) : 0;
+    CGFloat cardH = 118 + bodyH + 52 + 58;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake((top.view.bounds.size.width - width) / 2, 0, width, cardH)];
+    card.backgroundColor = M3Surface();
+    card.layer.cornerRadius = 26;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.center = CGPointMake(overlay.center.x, overlay.center.y);
+    [overlay addSubview:card];
+
+    UILabel *title = LBL(CGRectMake(22, 20, width - 44, 26),
+                         [NSString stringWithFormat:@"发现新版本 %@", tag], 18, UIFontWeightBold, M3OnSurface());
+    [card addSubview:title];
+    UILabel *desc = LBL(CGRectMake(22, 50, width - 44, 20),
+                        [NSString stringWithFormat:@"当前版本 %@", LGAppVersion()],
+                        12, UIFontWeightRegular, M3Variant());
+    [card addSubview:desc];
+
+    if (bodyH > 0) {
+        UIView *notesBox = [[UIView alloc] initWithFrame:CGRectMake(22, 72, width - 44, bodyH)];
+        notesBox.backgroundColor = M3High();
+        notesBox.layer.cornerRadius = 12;
+        notesBox.layer.cornerCurve = kCACornerCurveContinuous;
+        notesBox.clipsToBounds = YES;
+        [card addSubview:notesBox];
+
+        UIScrollView *noteScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, width - 44, bodyH)];
+        noteScroll.showsVerticalScrollIndicator = bodyH >= noteMaxH;
+        [notesBox addSubview:noteScroll];
+
+        UILabel *notes = [[UILabel alloc] initWithFrame:CGRectMake(12, 8, width - 68, bodyH - 16)];
+        notes.text = body;
+        notes.font = noteFont;
+        notes.textColor = M3OnSurface();
+        notes.numberOfLines = 0;
+        [notes sizeToFit];
+        notes.frame = CGRectMake(12, 8, width - 68, notes.frame.size.height);
+        [noteScroll addSubview:notes];
+        noteScroll.contentSize = CGSizeMake(width - 44, notes.frame.size.height + 16);
+    }
+
+    CGFloat buttonY = 76 + bodyH + 10;
+    LGBlockButton *later = [LGBlockButton buttonWithType:UIButtonTypeSystem];
+    later.frame = CGRectMake(22, buttonY + 52, 78, 42);
+    later.backgroundColor = M3High();
+    later.layer.cornerRadius = 21;
+    later.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    [later setTitle:@"稍后" forState:UIControlStateNormal];
+    [later setTitleColor:M3Variant() forState:UIControlStateNormal];
+    [card addSubview:later];
+
+    LGBlockButton *browser = [LGBlockButton buttonWithType:UIButtonTypeSystem];
+    browser.frame = CGRectMake(22, buttonY, width - 44, 42);
+    browser.backgroundColor = [UIColor clearColor];
+    browser.layer.cornerRadius = 21;
+    browser.layer.borderWidth = 1;
+    browser.layer.borderColor = [M3Primary() colorWithAlphaComponent:0.45].CGColor;
+    browser.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [browser setTitle:@"用浏览器下载（系统安装）" forState:UIControlStateNormal];
+    [browser setTitleColor:M3Primary() forState:UIControlStateNormal];
+    [card addSubview:browser];
+
+    LGBlockButton *go = [LGBlockButton buttonWithType:UIButtonTypeSystem];
+    go.frame = CGRectMake(width - 128, buttonY + 52, 106, 42);
+    go.backgroundColor = M3Primary();
+    go.layer.cornerRadius = 21;
+    go.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [go setTitle:@"应用内下载" forState:UIControlStateNormal];
+    [go setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [card addSubview:go];
+
+    [top.view addSubview:overlay];
+    [UIView animateWithDuration:0.18 animations:^{ overlay.alpha = 1; }];
+
+    void (^close)(void) = ^{
+        [UIView animateWithDuration:0.15 animations:^{ overlay.alpha = 0; } completion:^(BOOL finished) { [overlay removeFromSuperview]; }];
+    };
+    later.tapBlock = close;
+    browser.tapBlock = ^{
+        close();
+        if (target.length) {
+            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:target] options:@{} completionHandler:nil];
+        }
+    };
+    go.tapBlock = ^{
+        close();
+        if (target.length) {
+            [[LGUpdateDownloader shared] startURL:target title:tag];
+        }
+    };
+}
+
+void LGUpdateAutoCheck(void) {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([defaults objectForKey:@"lg.autoUpdate"] && ![defaults boolForKey:@"lg.autoUpdate"]) { return; }
+    LGUpdateCheck(^(NSString *tag, NSString *ipa, NSString *page, NSString *body, NSString *error) {
+        if (error.length || !LGVersionNewer(tag, LGAppVersion())) { return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *target = ipa.length ? ipa : page;
+            LGUpdateShowSheet(tag, target, body);
+        });
+    });
+}
+
+
+@implementation LGUpdateViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    LGAddHeader(self, self, @"自动更新");
+    CGFloat w = self.view.bounds.size.width;
+    self.status = [NSString stringWithFormat:@"当前版本 %@", LGAppVersion()];
+    [self.view addSubview:LBL(CGRectMake(16, 108, w - 32, 34), self.status, 12, UIFontWeightRegular, M3Variant())];
+    self.table = LGAddTable(self, self, CGRectMake(0, 152, w, self.view.bounds.size.height - 152));
+}
+
+- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return section == 0 ? @"更新设置" : @"版本";
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return section == 0 ? 1 : 2;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"upd"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"upd"];
+        cell.backgroundColor = M3Container();
+        cell.textLabel.textColor = M3OnSurface();
+        cell.detailTextLabel.textColor = M3Variant();
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    }
+    cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    if (indexPath.section == 0) {
+        cell.textLabel.text = @"自动检查更新";
+        cell.detailTextLabel.text = @"启动时自动检测，发现新版本提示下载";
+        UISwitch *sw = [[UISwitch alloc] init];
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        sw.on = [defaults objectForKey:@"lg.autoUpdate"] ? [defaults boolForKey:@"lg.autoUpdate"] : YES;
+        sw.onTintColor = M3Primary();
+        [sw addTarget:self action:@selector(autoChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = sw;
+    } else if (indexPath.row == 0) {
+        cell.textLabel.text = @"立即检查";
+        cell.detailTextLabel.text = self.status;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    } else {
+        cell.textLabel.text = @"更新源";
+        cell.detailTextLabel.text = @"github.com/rswmovo/ovo-chatslo-ios";
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    }
+    return cell;
+}
+
+- (void)autoChanged:(UISwitch *)sender {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setBool:sender.on forKey:@"lg.autoUpdate"];
+    [defaults synchronize];
+    LGToast(sender.on ? @"已开启自动更新" : @"已关闭自动更新");
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 1 && indexPath.row == 1) {
+        [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/rswmovo/ovo-chatslo-ios/releases"]
+                                           options:@{} completionHandler:nil];
+        return;
+    }
+    if (indexPath.section == 1 && indexPath.row == 0) {
+        self.status = @"正在检查…";
+        [tableView reloadData];
+        LGUpdateCheck(^(NSString *tag, NSString *ipa, NSString *page, NSString *body, NSString *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (error.length) {
+                    self.status = [NSString stringWithFormat:@"检查失败：%@", error];
+                    [self.table reloadData];
+                    LGToast(@"检查失败，请检查网络");
+                    return;
+                }
+                if (!LGVersionNewer(tag, LGAppVersion())) {
+                    self.status = [NSString stringWithFormat:@"已是最新版本 %@", LGAppVersion()];
+                    [self.table reloadData];
+                    LGToast(@"已是最新版本");
+                    return;
+                }
+                self.status = [NSString stringWithFormat:@"发现新版本 %@", tag];
+                [self.table reloadData];
+                NSString *target = ipa.length ? ipa : page;
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"新版本 %@", tag]
+                                                                               message:(body.length ? body : @"是否下载安装包？")
+                                                                        preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+                [alert addAction:[UIAlertAction actionWithTitle:@"应用内下载" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                    if (target.length) { [[LGUpdateDownloader shared] startURL:target title:tag]; }
+                }]];
+                [alert addAction:[UIAlertAction actionWithTitle:@"浏览器下载" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                    if (target.length) { [[UIApplication sharedApplication] openURL:[NSURL URLWithString:target] options:@{} completionHandler:nil]; }
+                }]];
+                [self presentViewController:alert animated:YES completion:nil];
+            });
+        });
+    }
+}
+
+@end

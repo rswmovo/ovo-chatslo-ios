@@ -1,0 +1,42 @@
+#import "LGUmbrella.h"
+
+/* 全局变量集中定义（原分散在各处，拆分后必须唯一）*/
+NSString *const LGClientKey = @"OVO-CLIENT-9f3a7c1e5b284d06a7c3e1f0b95d4821";
+NSString *const LGCoinsChangedNote = @"LGCoinsChanged";
+BOOL LGCoinsInfiniteFlag = NO;
+NSInteger LGCoinsValue = -1;
+NSString *const LGCryptoSecret = @"ovo-chatslo-e2e-v1-2026-1204-9f3a7c";
+NSString *const LGCryptoTag = @"ENC1:";
+NSString *const LGMeProfileChangedNote = @"LGMeProfileChanged";
+NSMutableDictionary *LGQuoteIndexCache = nil;
+BOOL gChallengeGateDone = NO;
+NSMutableArray *gChallengeWaiters = nil;
+__weak CallViewController *gCurrentCall = nil;
+SecKeyRef gE2EPriv = NULL;
+NSString *gE2EPubB64 = nil;
+NSMutableDictionary *gE2EPubCache = nil;
+BOOL gE2EPubUploaded = NO;
+id gFileExportHelper = nil;
+LGFilePickHelper *gFilePickHelper = nil;
+NSMutableDictionary *gFollowOverride = nil;
+BOOL gForceLandscape = NO;
+AVAudioPlayer *gForumAudioPlayer = nil;
+NSMutableDictionary *gForumReplyCache = nil;
+NSString *gGoodPrefix = nil;
+BOOL gGuestMode = NO;
+UIDocumentInteractionController *gLGShareDoc = nil;
+NSString *gLastUploadError = nil;
+BOOL gLockArmed = NO;
+BOOL gLockShowing = NO;
+BOOL gLockUnlocked = YES;
+BOOL gMaterialIconsReady = NO;
+IMP gOrigViewDidAppear = NULL;
+NSMutableDictionary *gStickerURLs = nil;
+NSString *const kAPIBase = @"https://a9dff57310a1c009a.app.workbuddy.host/api";
+NSInteger kBlurTag = 94271;
+NSString *kChallengeCookie = nil;
+NSString *const kLGE2EService = @"ovo.e2e";
+NSString *const kLGLegalAgreedKey = @"lg.legal.agreed";
+NSString *kLGPreviewKey = @"u:0";
+NSString *const kOrigin = @"https://a9dff57310a1c009a.app.workbuddy.host";
+NSString *const kShareCode = @"2AADU6GCOD";
