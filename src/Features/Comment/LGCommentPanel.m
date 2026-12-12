@@ -194,6 +194,23 @@ NSString *LGContentWithoutTags(NSString *content) {
         }];
     }
 
+    /* 吉伊卡哇版：每条评论挂一个随机小贴纸，同一条评论每次都一样 */
+    if (LGKawaiiOn()) {
+        UIImageView *badge = (UIImageView *)[self.contentView viewWithTag:7702];
+        if (!badge) {
+            badge = [[UIImageView alloc] initWithFrame:CGRectZero];
+            badge.tag = 7702;
+            badge.contentMode = UIViewContentModeScaleAspectFit;
+            [self.contentView addSubview:badge];
+        }
+        NSString *seed = STR(comment[@"id"]);
+        if (!seed.length) { seed = STR(comment[@"user_id"]) ?: name; }
+        badge.image = LGKawaiiRandomSticker(seed);
+        CGFloat side = isReply ? 20 : 24;
+        badge.frame = CGRectMake(avatarX + avatarSize - side * 0.55, top + avatarSize - side * 0.55, side, side);
+        badge.hidden = NO;
+    }
+
     NSMutableAttributedString *head = [[NSMutableAttributedString alloc] initWithString:name attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold],
         NSForegroundColorAttributeName: M3Primary()

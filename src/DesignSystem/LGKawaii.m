@@ -1,6 +1,7 @@
 #import "LGUmbrella.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreText/CoreText.h>
+#import <objc/runtime.h>
 
 #pragma mark - 吉伊卡哇皮肤
 
@@ -45,17 +46,19 @@ UIColor *LGKawaiiColor(NSInteger index) {
 #pragma mark - 字体
 
 static BOOL gKawaiiFontReady = NO;
+static void LGKawaiiInstallFontSwizzle(void);
 
 void LGKawaiiPrepare(void) {
     if (gKawaiiFontReady) { return; }
     gKawaiiFontReady = YES;
     if (!LGKawaiiOn()) { return; }
     NSString *path = [[NSBundle mainBundle] pathForResource:@"zk" ofType:@"ttf"];
-    if (!path.length) { return; }
+    if (!path.length) { LGKawaiiInstallFontSwizzle(); return; }
     CFErrorRef error = NULL;
     CTFontManagerRegisterFontsForURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],
                                      kCTFontManagerScopeProcess, &error);
     if (error) { CFRelease(error); }
+    LGKawaiiInstallFontSwizzle();
 }
 
 UIFont *LGKawaiiFont(CGFloat size, UIFontWeight weight) {
@@ -84,8 +87,22 @@ UIFont *LGKawaiiFont(CGFloat size, UIFontWeight weight) {
 
 #pragma mark - 音效
 
+BOOL LGKawaiiSoundConfigured(void) {
+    return [[NSUserDefaults standardUserDefaults] objectForKey:@"lg.kawaii.sound"] != nil;
+}
+
+BOOL LGKawaiiSoundEnabled(void) {
+    NSNumber *boxed = [[NSUserDefaults standardUserDefaults] objectForKey:@"lg.kawaii.sound"];
+    return boxed ? [boxed boolValue] : YES;
+}
+
+void LGKawaiiSoundSet(BOOL on) {
+    [[NSUserDefaults standardUserDefaults] setBool:on forKey:@"lg.kawaii.sound"];
+}
+
 void LGKawaiiSound(NSString *name) {
     if (!LGKawaiiOn() || !name.length) { return; }
+    if (!LGKawaiiSoundEnabled()) { return; }
     static NSMutableDictionary *cache = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
@@ -100,4 +117,104 @@ void LGKawaiiSound(NSString *name) {
         cache[name] = boxed;
     }
     AudioServicesPlaySystemSound((SystemSoundID)boxed.unsignedIntValue);
+}
+
+#pragma mark - 贴纸随机器
+
+UIImage *LGKawaiiRandomSticker(NSString *seed) {
+    static NSArray *names = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ names = @[@"kw_btn_hachi.png", @"kw_btn_chii.png", @"kw_btn_usagi.png"]; });
+    if (!names.count) { return nil; }
+    NSInteger pick = 0;
+    if (seed.length) {
+        NSUInteger hash = 0;
+        const char *chars = seed.UTF8String;
+        while (chars && *chars) { hash = hash * 31 + (unsigned char)(*chars++); }
+        pick = hash % names.count;
+    } else {
+        pick = arc4random_uniform((uint32_t)names.count);
+    }
+    return LGKawaiiImage(names[pick]);
+}
+
+/* 只露出上半身，看起来像趴在条子上 */
+UIView *LGKawaiiPeekView(NSString *name, CGFloat width) {
+    UIImage *image = LGKawaiiImage(name);
+    if (!image) { return nil; }
+    CGFloat side = width;
+    CGFloat height = round(width * 0.62);
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, side, height)];
+    box.clipsToBounds = YES;
+    box.userInteractionEnabled = NO;
+    box.backgroundColor = [UIColor clearColor];
+    UIImageView *view = [[UIImageView alloc] initWithImage:image];
+    view.contentMode = UIViewContentModeScaleAspectFit;
+    view.tag = 7704;
+    view.frame = CGRectMake(0, height - side, side, side);
+    [box addSubview:view];
+    return box;
+}
+
+#pragma mark - 全局字体替换
+
+static UIFont *(*gOrigSystemFont)(id, SEL, CGFloat) = NULL;
+static UIFont *(*gOrigSystemFontWeight)(id, SEL, CGFloat, UIFontWeight) = NULL;
+static UIFont *(*gOrigBoldSystemFont)(id, SEL, CGFloat) = NULL;
+
+static UIFont *LGKawaiiSwapSystemFont(id self, SEL _cmd, CGFloat size) {
+    UIFont *base = gOrigSystemFont ? gOrigSystemFont(self, _cmd, size) : nil;
+    return LGKawaiiFont(size, UIFontWeightRegular) ?: base;
+}
+
+static UIFont *LGKawaiiSwapSystemFontWeight(id self, SEL _cmd, CGFloat size, UIFontWeight weight) {
+    UIFont *base = gOrigSystemFontWeight ? gOrigSystemFontWeight(self, _cmd, size, weight) : nil;
+    return LGKawaiiFont(size, weight) ?: base;
+}
+
+static UIFont *LGKawaiiSwapBoldSystemFont(id self, SEL _cmd, CGFloat size) {
+    UIFont *base = gOrigBoldSystemFont ? gOrigBoldSystemFont(self, _cmd, size) : nil;
+    return LGKawaiiFont(size, UIFontWeightBold) ?: base;
+}
+
+static void LGKawaiiInstallFontSwizzle(void) {
+    static BOOL installed = NO;
+    if (installed) { return; }
+    installed = YES;
+    Method method = class_getClassMethod([UIFont class], @selector(systemFontOfSize:));
+    if (method) {
+        gOrigSystemFont = (void *)method_getImplementation(method);
+        method_setImplementation(method, (IMP)LGKawaiiSwapSystemFont);
+    }
+    method = class_getClassMethod([UIFont class], @selector(systemFontOfSize:weight:));
+    if (method) {
+        gOrigSystemFontWeight = (void *)method_getImplementation(method);
+        method_setImplementation(method, (IMP)LGKawaiiSwapSystemFontWeight);
+    }
+    method = class_getClassMethod([UIFont class], @selector(boldSystemFontOfSize:));
+    if (method) {
+        gOrigBoldSystemFont = (void *)method_getImplementation(method);
+        method_setImplementation(method, (IMP)LGKawaiiSwapBoldSystemFont);
+    }
+}
+
+#pragma mark - 音效首启询问
+
+void LGKawaiiAskSoundIfNeeded(UIViewController *host) {
+    if (!LGKawaiiOn() || !host) { return; }
+    if (LGKawaiiSoundConfigured()) { return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (LGKawaiiSoundConfigured()) { return; }
+        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"吉伊卡哇音效"
+                                                                      message:@"点按钮、发消息的时候要不要出声音？"
+                                                               preferredStyle:UIAlertControllerStyleAlert];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"开启音效" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            LGKawaiiSoundSet(YES);
+            LGKawaiiSound(@"kw_success");
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"关闭音效" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+            LGKawaiiSoundSet(NO);
+        }]];
+        [host presentViewController:sheet animated:YES completion:nil];
+    });
 }

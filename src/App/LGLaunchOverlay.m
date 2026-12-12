@@ -83,6 +83,11 @@
 
 @implementation MainTabController
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    LGKawaiiAskSoundIfNeeded(self);
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
