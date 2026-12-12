@@ -25847,6 +25847,10 @@ static void LGAlertRender(UIViewController *host, UIAlertController *ac) {
     }
     y += 6;
 
+    /* 输入框映射必须被强引用，否则函数返回后数组释放，回写拿不到值 */
+    objc_setAssociatedObject(mask, "lgAlertSrcFields", srcFields, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(mask, "lgAlertCopyFields", copyFields, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
     __weak UIView *weakMask = mask;
     for (UIAlertAction *action in ac.actions) {
         UIView *line = [[UIView alloc] initWithFrame:CGRectMake(16, y, cardW - 32, 0.5)];
@@ -25864,17 +25868,22 @@ static void LGAlertRender(UIViewController *host, UIAlertController *ac) {
         btn.titleLabel.font = [UIFont systemFontOfSize:16 weight:(action.style == UIAlertActionStyleCancel ? UIFontWeightRegular : UIFontWeightMedium)];
         void (^handler)(UIAlertAction *) = nil;
         @try { handler = [action valueForKey:@"handler"]; } @catch (__unused NSException *e) { handler = nil; }
-        __weak NSArray *weakSrc = srcFields;
-        __weak NSArray *weakCopy = copyFields;
+        UIButton *strongBtn = btn;
         [btn addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
             /* 把自绘输入框的值写回原弹窗对象，原回调读 ac.textFields 时能拿到 */
-            NSArray *srcs = weakSrc, *copies = weakCopy;
+            UIView *m = strongBtn.superview;
+            NSArray *srcs = objc_getAssociatedObject(m, "lgAlertSrcFields");
+            NSArray *copies = objc_getAssociatedObject(m, "lgAlertCopyFields");
             for (NSInteger i = 0; i < srcs.count && i < copies.count; i++) {
                 UITextField *origin = srcs[i];
-                NSString *value = ((UITextField *)copies[i]).text;
+                UITextField *edit = copies[i];
+                [edit resignFirstResponder];
+                NSString *value = edit.text;
                 origin.text = value ?: @"";
             }
-            [weakMask removeFromSuperview];
+            UIView *mk = weakMask;
+            [mk endEditing:YES];
+            [mk removeFromSuperview];
             if (handler) { handler(action); }
         }] forControlEvents:UIControlEventTouchUpInside];
         [card addSubview:btn];
