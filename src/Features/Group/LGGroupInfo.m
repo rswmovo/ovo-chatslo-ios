@@ -919,6 +919,17 @@ void LGGroupPrefetch(NSInteger gid) {
     [muteCard addSubview:muteSwitch];
     y += 54 + 10;
 
+    /* 一键解除：把这群所有被单人禁言的人一次性放开 */
+    UIButton *clearAll = BTN(CGRectMake(14, y, w - 28, 40), @"解除全部成员禁言", self, @selector(clearAllMutes));
+    clearAll.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    clearAll.backgroundColor = M3Container();
+    clearAll.layer.cornerRadius = 20;
+    clearAll.layer.cornerCurve = kCACornerCurveContinuous;
+    [clearAll setTitleColor:M3Primary() forState:UIControlStateNormal];
+    clearAll.tag = 8702;
+    [self.view addSubview:clearAll];
+    y += 40 + 8;
+
     _searchField = FIELD(CGRectMake(14, y, w - 28, 42), @"搜索昵称或 UID", NO);
     _searchField.backgroundColor = M3Container();
     _searchField.layer.cornerRadius = 21;
@@ -1041,7 +1052,7 @@ void LGGroupPrefetch(NSInteger gid) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return [self members].count; }
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath { return 92; }
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath { return 112; }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     static NSString *cellId = @"gm";
@@ -1055,7 +1066,7 @@ void LGGroupPrefetch(NSInteger gid) {
     NSDictionary *member = [self members][indexPath.row];
     CGFloat w = self.view.bounds.size.width;
     CGFloat cardW = w - 24;
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(12, 5, cardW, 82)];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(12, 5, cardW, 102)];
     card.backgroundColor = M3Container();
     card.layer.cornerRadius = 18;
     card.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1112,9 +1123,11 @@ void LGGroupPrefetch(NSInteger gid) {
 
     NSMutableArray *buttons = [NSMutableArray array];
     if (kicked) {
-        [buttons addObject:@[@"恢复", @(8601)]];
+        [buttons addObject:@[@"恢复成员", @(8601)]];
     } else {
-        [buttons addObject:@[(muted ? @"解除禁言" : @"禁言"), @(muted ? 8604 : 8602)]];
+        /* 两个键都常显：禁言 / 解除禁言，不靠状态猜 */
+        [buttons addObject:@[@"禁言", @(8602)]];
+        [buttons addObject:@[@"解除禁言", @(8604)]];
         [buttons addObject:@[@"移出", @(8603)]];
         if ([self isOwner]) {
             [buttons addObject:@[(isTargetAdmin ? @"取消管理员" : @"设为管理员"), @(isTargetAdmin ? 8606 : 8605)]];
@@ -1160,6 +1173,39 @@ void LGGroupPrefetch(NSInteger gid) {
     else if (action == 8601) { [self groupOp:@"/group_unkick" uid:uid]; }
     else if (action == 8605) { [self groupOp:@"/group_set_admin" uid:uid]; }
     else if (action == 8606) { [self groupOp:@"/group_unset_admin" uid:uid]; }
+}
+
+- (void)clearAllMutes {
+    NSMutableArray *targets = [NSMutableArray array];
+    for (NSDictionary *one in [self membersAll]) {
+        NSString *role = STR(one[@"role"]);
+        if ([role isEqualToString:@"owner"] || [role isEqualToString:@"admin"]) { continue; }
+        if (LGGRoupSafeBool(one[@"muted"]) || LGGRoupSafeBool(one[@"mute"])) {
+            NSString *uid = STR(one[@"id"]);
+            if (uid.length) { [targets addObject:uid]; }
+        }
+    }
+    if (!targets.count) {
+        LGToast(@"当前没有单人禁言");
+        return;
+    }
+    LGToast([NSString stringWithFormat:@"正在解除 %lu 人…", (unsigned long)targets.count]);
+    __weak typeof(self) weakSelf = self;
+    dispatch_group_t group = dispatch_group_create();
+    for (NSString *uid in targets) {
+        dispatch_group_enter(group);
+        [LGAPI post:@"/group_mute_member" body:@{@"gid": @(self.gid), @"uid": @([uid integerValue]), @"on": @0}
+          completion:^(NSDictionary *json, NSError *error) {
+            dispatch_group_leave(group);
+        }];
+    }
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        LGToast(@"已解除全部禁言");
+        [self_ reload];
+        if (self_.onChanged) { self_.onChanged(); }
+    });
 }
 
 - (void)muteMember:(NSString *)uid on:(BOOL)on {
