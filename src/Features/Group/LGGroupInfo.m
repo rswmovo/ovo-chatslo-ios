@@ -140,6 +140,13 @@ void LGGroupPrefetch(NSInteger gid) {
         LGGroupStore(self_.gid, json[@"group"]);
         dispatch_async(dispatch_get_main_queue(), ^{
             self_.group = json[@"group"];
+            if ([json[@"group"][@"i_am_kicked"] boolValue]) {
+                LGToast(@"你已被剔除出该群");
+                [[LGChatStore shared].conversations removeObjectForKey:[NSString stringWithFormat:@"g:%ld", (long)self_.gid]];
+                [[LGChatStore shared] save];
+                [self_.navigationController popViewControllerAnimated:YES];
+                return;
+            }
             [self_ buildUI];
         });
     }];
@@ -299,6 +306,18 @@ void LGGroupPrefetch(NSInteger gid) {
             badge.textAlignment = NSTextAlignmentCenter;
             [box addSubview:badge];
         }
+        BOOL memberMuted = [member[@"muted"] boolValue] || [member[@"mute"] boolValue];
+        BOOL memberKicked = [member[@"kicked"] boolValue];
+        if (memberMuted || memberKicked) {
+            UILabel *flag = LBL(CGRectMake((cellW - 40) / 2, 48, 40, 14),
+                                memberKicked ? @" 已移除 " : @" 已禁言 ", 8.5, UIFontWeightBold, [UIColor whiteColor]);
+            flag.backgroundColor = memberKicked ? [UIColor colorWithRed:0.72 green:0.72 blue:0.75 alpha:1]
+                                                : [UIColor colorWithRed:0.95 green:0.60 blue:0.30 alpha:1];
+            flag.layer.cornerRadius = 7;
+            flag.clipsToBounds = YES;
+            flag.textAlignment = NSTextAlignmentCenter;
+            [box addSubview:flag];
+        }
         NSString *mn = STR(member[@"name"]);
         UILabel *nl = LBL(CGRectMake(0, 64, cellW, 16), mn.length ? mn : @"用户", 10.5, UIFontWeightRegular, M3Variant());
         nl.textAlignment = NSTextAlignmentCenter;
@@ -343,6 +362,10 @@ void LGGroupPrefetch(NSInteger gid) {
         [list addObject:@{@"title": @"邀请好友入群"}];
         [list addObject:@{@"title": @"设置群头像"}];
     }
+    NSArray *kickedList = [self.group[@"kicked"] isKindOfClass:[NSArray class]] ? self.group[@"kicked"] : @[];
+    if ([self canManage] && kickedList.count) {
+        [list addObject:@{@"title": [NSString stringWithFormat:@"已移出成员 (%lu)", (unsigned long)kickedList.count]}];
+    }
     [list addObject:@{@"title": @"群二维码"}];
     [list addObject:@{@"title": @"退出群聊", @"danger": @YES}];
     if ([self isOwner]) { [list addObject:@{@"title": @"解散群聊", @"danger": @YES}]; }
@@ -357,6 +380,7 @@ void LGGroupPrefetch(NSInteger gid) {
     if ([title isEqualToString:@"修改群名称"]) { [self renameTapped]; return; }
     if ([title isEqualToString:@"邀请好友入群"]) { [self inviteTapped]; return; }
     if ([title isEqualToString:@"设置群头像"]) { [self avatarTapped]; return; }
+    if ([title hasPrefix:@"已移出成员"]) { [self showKickedMembers]; return; }
     if ([title isEqualToString:@"群二维码"]) {
         GroupQRCodeViewController *page = [[GroupQRCodeViewController alloc] init];
         page.gid = self.gid;
@@ -437,6 +461,12 @@ void LGGroupPrefetch(NSInteger gid) {
     NSDictionary *member = members[index];
     NSString *uid = STR(member[@"id"]);
     if ([uid isEqualToString:LGMeId()]) { return; }
+    NSString *targetRole = STR(member[@"role"]);
+    BOOL targetIsOwner = [targetRole isEqualToString:@"owner"] || [STR(self.group[@"owner"]) isEqualToString:uid];
+    BOOL targetIsAdmin = [targetRole isEqualToString:@"admin"];
+    BOOL iAmOwner = [self isOwner];
+    BOOL canTouch = iAmOwner ? !targetIsOwner : ([self canManage] && !targetIsOwner && !targetIsAdmin);
+    if (canTouch) { [self memberActionForMember:member]; return; }
     LGMiniProfileViewController *page = [[LGMiniProfileViewController alloc] init];
     page.uid = [uid integerValue];
     page.fallbackName = STR(member[@"name"]);
@@ -511,22 +541,53 @@ void LGGroupPrefetch(NSInteger gid) {
     }];
 }
 
-- (void)memberActionFor:(NSString *)uid name:(NSString *)name role:(NSString *)role {
+- (void)memberActionForMember:(NSDictionary *)member {
+    NSString *uid = STR(member[@"id"]);
+    NSString *name = STR(member[@"name"]);
+    NSString *role = STR(member[@"role"]);
+    BOOL muted = [member[@"muted"] boolValue] || [member[@"mute"] boolValue];
+    BOOL kicked = [member[@"kicked"] boolValue];
+    BOOL iAmOwner = [self isOwner];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
-    if ([role isEqualToString:@"member"]) {
+    if (iAmOwner && [role isEqualToString:@"member"]) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"设为管理员" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [weakSelf groupOp:@"/group_set_admin" uid:uid]; }]];
-    } else if ([role isEqualToString:@"admin"]) {
+    } else if (iAmOwner && [role isEqualToString:@"admin"]) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"取消管理员" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [weakSelf groupOp:@"/group_unset_admin" uid:uid]; }]];
     }
-    if ([self isOwner]) {
+    if (!kicked) {
+        [sheet addAction:[UIAlertAction actionWithTitle:(muted ? @"解除禁言" : @"禁言") style:UIAlertActionStyleDefault
+                                                  handler:^(UIAlertAction *a) { [weakSelf muteMember:uid on:!muted]; }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"移出群聊" style:UIAlertActionStyleDestructive
+                                                  handler:^(UIAlertAction *a) { [weakSelf groupOp:@"/group_kick" uid:uid]; }]];
+    } else {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"恢复成员" style:UIAlertActionStyleDefault
+                                                  handler:^(UIAlertAction *a) { [weakSelf groupOp:@"/group_unkick" uid:uid]; }]];
+    }
+    if (iAmOwner) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"转让群主" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [weakSelf groupOp:@"/group_transfer" uid:uid]; }]];
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"移出群聊" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [weakSelf groupOp:@"/group_remove" uid:uid]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = self.view;
     sheet.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)muteMember:(NSString *)uid on:(BOOL)on {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI post:@"/group_mute_member" body:@{@"gid": @(self.gid), @"uid": @([uid integerValue]), @"on": @(on)}
+      completion:^(NSDictionary *json, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            if (error || [json[@"ok"] isEqual:@NO]) {
+                LGToast(STR(json[@"error"]).length ? STR(json[@"error"]) : (error ? error.localizedDescription : @"设置失败"));
+                return;
+            }
+            LGToast(on ? @"已禁言该成员" : @"已解除禁言");
+            [self_ loadGroup];
+        });
+    }];
 }
 
 - (void)groupOp:(NSString *)path uid:(NSString *)uid {
@@ -538,6 +599,35 @@ void LGGroupPrefetch(NSInteger gid) {
             [weakSelf loadGroup];
         });
     }];
+}
+
+- (void)showKickedMembers {
+    NSArray *kickedList = [self.group[@"kicked"] isKindOfClass:[NSArray class]] ? self.group[@"kicked"] : @[];
+    if (!kickedList.count) { LGToast(@"没有被移出的成员"); return; }
+    NSMutableArray *names = [NSMutableArray array];
+    for (id one in kickedList) {
+        if ([one isKindOfClass:[NSDictionary class]]) {
+            NSString *nm = STR(one[@"name"]);
+            [names addObject:nm.length ? nm : [NSString stringWithFormat:@"UID %@", STR(one[@"id"])]];
+        } else {
+            [names addObject:[NSString stringWithFormat:@"UID %@", one]];
+        }
+    }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"已移出成员"
+                                                                  message:[names componentsJoinedByString:@"、"]
+                                                           preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSInteger i = 0; i < (NSInteger)kickedList.count && i < 8; i++) {
+        id one = kickedList[i];
+        NSString *uid = [one isKindOfClass:[NSDictionary class]] ? STR(one[@"id"]) : STR(one);
+        NSString *nm = names[i];
+        [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"恢复 %@", nm] style:UIAlertActionStyleDefault
+                                                  handler:^(UIAlertAction *a) { [weakSelf groupOp:@"/group_unkick" uid:uid]; }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)shareGroupCard {

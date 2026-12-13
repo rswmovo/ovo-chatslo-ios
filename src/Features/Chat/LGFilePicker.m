@@ -555,6 +555,34 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     [self refreshMuteState];
 }
 
+/* 服务端 403：被剔除就退出并清会话，被禁言就收起输入栏 */
+- (void)handleGroupDeniedReason:(NSString *)reason {
+    if (![STR(reason) length]) { return; }
+    if ([reason rangeOfString:@"剔除"].location != NSNotFound) {
+        LGToast(@"你已被剔除出该群");
+        [self removeCurrentGroupConversation];
+        return;
+    }
+    if ([reason rangeOfString:@"禁言"].location != NSNotFound) {
+        self.selfGroupMuted = YES;
+        [self layoutChrome];
+        LGToast(@"你已被禁言");
+    }
+}
+
+- (void)removeCurrentGroupConversation {
+    if (!self.convKey.length) { return; }
+    NSMutableDictionary *all = [LGChatStore shared].conversations;
+    [all removeObjectForKey:self.convKey];
+    [[LGChatStore shared] save];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        [self_.navigationController popToRootViewControllerAnimated:YES];
+    });
+}
+
 /* 群里被全局禁言时本地也拦住发送，不依赖服务端版本 */
 - (void)refreshMuteState {
     NSInteger gidValue = [self typingGid];
@@ -564,7 +592,16 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         NSDictionary *group = [json[@"group"] isKindOfClass:[NSDictionary class]] ? json[@"group"] : nil;
         if (!group) { return; }
         LGGroupStore(gidValue, group);
-        BOOL muted = [group[@"mute_all"] boolValue];
+        BOOL muted = [group[@"mute_all"] boolValue] || [group[@"i_am_muted"] boolValue] || [group[@"muted"] boolValue];
+        if ([group[@"i_am_kicked"] boolValue] || [group[@"kicked"] boolValue]) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(self) self_ = weakSelf;
+                if (!self_) { return; }
+                LGToast(@"你已被剔除出该群");
+                [self_ removeCurrentGroupConversation];
+            });
+            return;
+        }
         BOOL allowed = YES;
         if (muted) {
             NSString *me = LGMeId();
@@ -575,7 +612,12 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
                 }
             }
         }
-        dispatch_async(dispatch_get_main_queue(), ^{ weakSelf.selfGroupMuted = !allowed; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            self_.selfGroupMuted = !allowed;
+            [self_ layoutChrome];
+        });
     }];
 }
 
@@ -650,6 +692,25 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         composerTop = self.quoteBar.frame.origin.y;
     } else {
         self.quoteBar.hidden = YES;
+    }
+    UILabel *muteBar = [self.view viewWithTag:9410];
+    if (self.selfGroupMuted) {
+        composer.hidden = YES;
+        if (!muteBar) {
+            muteBar = LBL(CGRectMake(12, h - 44 - bottom, w - 24, 36), @"你已被禁言，暂时不能发言", 12.5, UIFontWeightMedium, M3Variant());
+            muteBar.tag = 9410;
+            muteBar.textAlignment = NSTextAlignmentCenter;
+            muteBar.backgroundColor = M3High();
+            muteBar.layer.cornerRadius = 18;
+            muteBar.clipsToBounds = YES;
+            [self.view addSubview:muteBar];
+        }
+        muteBar.hidden = NO;
+        muteBar.frame = CGRectMake(12, h - 44 - bottom, w - 24, 36);
+        [self.view bringSubviewToFront:muteBar];
+    } else {
+        composer.hidden = NO;
+        muteBar.hidden = YES;
     }
     CGFloat tableTop = self.noticeBanner.hidden ? 100 : 136;
     self.noticeBanner.frame = CGRectMake(12, 100, w - 24, 30);
@@ -2506,6 +2567,7 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
                     NSString *reason = error ? error.localizedDescription : STR(json[@"error"]);
                     BOOL timeout = [reason rangeOfString:@"超时"].location != NSNotFound;
                     message[@"metatext"] = timeout ? @"发送超时，可能已送达，点一下重发" : (reason.length ? reason : @"发送失败，点一下重发");
+                    [self_ handleGroupDeniedReason:reason];
                 } else {
                     message[@"pending"] = @NO;
                     NSString *sid = STR(json[@"id"]);
@@ -2718,6 +2780,24 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.nameLabel.textAlignment = NSTextAlignmentRight;
         cell.nameLabel.frame = CGRectMake(width - 56 - 184, 8, 184, 16);
         cell.roleBadge.hidden = YES;
+        NSInteger mineGid = [[[self conv] objectForKey:@"gid"] integerValue];
+        if (mineGid > 0) {
+            NSDictionary *ownGroup = LGGroupCached(mineGid);
+            NSString *ownRole = STR(ownGroup[@"my_role"]);
+            if (!ownRole.length) {
+                for (NSDictionary *own in ([ownGroup[@"members"] isKindOfClass:[NSArray class]] ? ownGroup[@"members"] : @[])) {
+                    if ([STR(own[@"id"]) isEqualToString:LGMeId()]) { ownRole = STR(own[@"role"]); break; }
+                }
+            }
+            if (!ownRole.length && [STR(ownGroup[@"owner"]) isEqualToString:LGMeId()]) { ownRole = @"owner"; }
+            if ([ownRole isEqualToString:@"owner"] || [ownRole isEqualToString:@"admin"]) {
+                cell.roleBadge.hidden = NO;
+                cell.roleBadge.text = [ownRole isEqualToString:@"owner"] ? @"群主" : @"管理员";
+                CGFloat badgeW = [cell.roleBadge.text sizeWithAttributes:@{NSFontAttributeName: cell.roleBadge.font}].width + 10;
+                CGSize mineNameSize = cell.nameLabel.attributedText.length ? [cell.nameLabel.attributedText size] : CGSizeZero;
+                cell.roleBadge.frame = CGRectMake(width - 56 - mineNameSize.width - badgeW - 5, 8, badgeW, 14);
+            }
+        }
     }
 
     if (mine && header) {
