@@ -308,6 +308,25 @@ void LGGroupPrefetch(NSInteger gid) {
     }
     y += noticeCardH + 12;
 
+    /* 3. 群设置：全体禁言 */
+    UIView *muteCard = [self cardWithFrame:CGRectMake(pad, y, cw, 54)];
+    [self.scroll addSubview:muteCard];
+    UILabel *muteTitle = LBL(CGRectMake(16, 17, 150, 20), @"全体禁言", 14, UIFontWeightSemibold, M3OnSurface());
+    [muteCard addSubview:muteTitle];
+    UILabel *muteHint = LBL(CGRectMake(96, 19, cw - 170, 16),
+                            [self canManage] ? @"开启后仅群主/管理员可发言" : @"仅群主/管理员可设置",
+                            10.5, UIFontWeightRegular, M3Variant());
+    [muteCard addSubview:muteHint];
+    UISwitch *muteSwitch = [[UISwitch alloc] initWithFrame:CGRectMake(cw - 16 - 51, 11, 51, 31)];
+    muteSwitch.onTintColor = M3Primary();
+    muteSwitch.on = LGGRoupSafeBool(self.group[@"mute_all"]);
+    muteSwitch.tag = 9650;
+    muteSwitch.userInteractionEnabled = [self canManage];
+    muteSwitch.alpha = [self canManage] ? 1.0 : 0.55;
+    [muteSwitch addTarget:self action:@selector(muteAllChanged:) forControlEvents:UIControlEventValueChanged];
+    [muteCard addSubview:muteSwitch];
+    y += 54 + 12;
+
     /* 4. 群成员网格 */
     NSArray *members = [self members];
     NSInteger columns = 5;
@@ -868,19 +887,65 @@ void LGGroupPrefetch(NSInteger gid) {
 
 #pragma mark - 群成员管理（只有群主/管理员进得来）
 
-@implementation LGGroupManageViewController
+@implementation LGGroupManageViewController {
+    UITextField *_searchField;
+    NSString *_keyword;
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
     LGAddHeader(self, self, @"群成员管理");
-    self.table = LGAddTable(self, self, CGRectMake(0, 100, self.view.bounds.size.width,
-                                                  self.view.bounds.size.height - 100));
+
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat y = 100;
+
+    /* 全员禁言：管理页顶部就能开关，等于全体解除 */
     self.group = LGGroupCached(self.gid);
+    UIView *muteCard = [[UIView alloc] initWithFrame:CGRectMake(14, y, w - 28, 54)];
+    muteCard.backgroundColor = M3Container();
+    muteCard.layer.cornerRadius = 18;
+    muteCard.layer.cornerCurve = kCACornerCurveContinuous;
+    muteCard.tag = 8700;
+    [self.view addSubview:muteCard];
+
+    UILabel *muteLabel = LBL(CGRectMake(16, 17, 160, 20), @"全体禁言", 14, UIFontWeightSemibold, M3OnSurface());
+    [muteCard addSubview:muteLabel];
+    UISwitch *muteSwitch = [[UISwitch alloc] initWithFrame:CGRectMake(w - 28 - 16 - 51, 11, 51, 31)];
+    muteSwitch.onTintColor = M3Primary();
+    muteSwitch.on = LGGRoupSafeBool(self.group[@"mute_all"]);
+    muteSwitch.tag = 8701;
+    [muteSwitch addTarget:self action:@selector(muteAllChanged:) forControlEvents:UIControlEventValueChanged];
+    [muteCard addSubview:muteSwitch];
+    y += 54 + 10;
+
+    _searchField = FIELD(CGRectMake(14, y, w - 28, 42), @"搜索昵称或 UID", NO);
+    _searchField.backgroundColor = M3Container();
+    _searchField.layer.cornerRadius = 21;
+    _searchField.layer.cornerCurve = kCACornerCurveContinuous;
+    _searchField.clipsToBounds = YES;
+    _searchField.returnKeyType = UIReturnKeySearch;
+    [_searchField addTarget:self action:@selector(searchChanged:) forControlEvents:UIControlEventEditingChanged];
+    [self.view addSubview:_searchField];
+    y += 42 + 8;
+
+    self.table = LGAddTable(self, self, CGRectMake(0, y, w, self.view.bounds.size.height - y));
+    self.table.backgroundColor = [UIColor clearColor];
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    [self reload];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
     [self reload];
 }
 
 - (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+
+- (void)searchChanged:(UITextField *)field {
+    _keyword = [field.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    [self.table reloadData];
+}
 
 - (NSString *)myRole {
     NSString *role = STR(self.group[@"my_role"]);
@@ -889,14 +954,16 @@ void LGGroupPrefetch(NSInteger gid) {
     if (cached.length) { return cached; }
     NSString *me = LGMeId();
     if ([STR(self.group[@"owner"]) isEqualToString:me]) { return @"owner"; }
-    for (NSDictionary *one in [self members]) {
+    for (NSDictionary *one in [self membersAll]) {
         if ([STR(one[@"id"]) isEqualToString:me]) { return STR(one[@"role"]); }
     }
     return @"member";
 }
 
 - (BOOL)isOwner { return [[self myRole] isEqualToString:@"owner"]; }
-- (NSArray *)members {
+- (BOOL)canManage { NSString *r = [self myRole]; return [r isEqualToString:@"owner"] || [r isEqualToString:@"admin"]; }
+
+- (NSArray *)membersAll {
     NSArray *list = [self.group[@"members"] isKindOfClass:[NSArray class]] ? self.group[@"members"] : @[];
     NSMutableArray *out = [NSMutableArray array];
     for (id one in list) { if ([one isKindOfClass:[NSDictionary class]]) { [out addObject:one]; } }
@@ -911,6 +978,21 @@ void LGGroupPrefetch(NSInteger gid) {
     return out;
 }
 
+- (NSArray *)members {
+    NSArray *all = [self membersAll];
+    if (!_keyword.length) { return all; }
+    NSMutableArray *hit = [NSMutableArray array];
+    for (NSDictionary *one in all) {
+        NSString *name = STR(one[@"name"]);
+        NSString *uid = STR(one[@"id"]);
+        if ([name rangeOfString:_keyword options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [uid rangeOfString:_keyword].location != NSNotFound) {
+            [hit addObject:one];
+        }
+    }
+    return hit;
+}
+
 - (void)reload {
     __weak typeof(self) weakSelf = self;
     [LGAPI get:[NSString stringWithFormat:@"/group_info?gid=%ld", (long)self.gid] completion:^(NSDictionary *json, NSError *error) {
@@ -922,73 +1004,162 @@ void LGGroupPrefetch(NSInteger gid) {
                 LGGroupStore(self_.gid, self_.group);
                 NSString *role = STR(self_.group[@"my_role"]);
                 if (role.length) { LGSetMyGroupRole(self_.gid, role); }
+                UISwitch *toggle = (UISwitch *)[self_.view viewWithTag:8701];
+                toggle.on = LGGRoupSafeBool(self_.group[@"mute_all"]);
             }
             [self_.table reloadData];
         });
     }];
 }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return [self members].count; }
+- (void)muteAllChanged:(UISwitch *)sender {
+    if (![self canManage]) {
+        sender.on = !sender.on;
+        LGToast(@"仅群主/管理员可设置");
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    [LGAPI post:@"/group_mute" body:@{@"gid": @(self.gid), @"on": @(sender.on)} completion:^(NSDictionary *json, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            if (error || [json[@"ok"] isEqual:@NO]) {
+                sender.on = !sender.on;
+                LGToast(STR(json[@"error"]).length ? STR(json[@"error"]) : @"设置失败");
+                return;
+            }
+            NSMutableDictionary *patched = [self_.group mutableCopy] ?: [NSMutableDictionary dictionary];
+            patched[@"mute_all"] = @(sender.on);
+            self_.group = patched;
+            LGGroupStore(self_.gid, patched);
+            LGToast(sender.on ? @"已开启全体禁言" : @"已关闭全体禁言");
+            [self_.table reloadData];
+            if (self_.onChanged) { self_.onChanged(); }
+        });
+    }];
+}
 
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath { return 64; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return [self members].count; }
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath { return 92; }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     static NSString *cellId = @"gm";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cellId];
     if (!cell) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cellId];
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:cellId];
         cell.backgroundColor = [UIColor clearColor];
-        cell.textLabel.textColor = M3OnSurface();
-        cell.detailTextLabel.textColor = M3Variant();
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
+    for (UIView *v in [cell.contentView.subviews copy]) { [v removeFromSuperview]; }
     NSDictionary *member = [self members][indexPath.row];
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat cardW = w - 24;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(12, 5, cardW, 82)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 18;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [cell.contentView addSubview:card];
+
     NSString *name = STR(member[@"name"]);
-    cell.textLabel.text = name.length ? name : [NSString stringWithFormat:@"UID %@", STR(member[@"id"])];
-    cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     NSString *role = STR(member[@"role"]);
     BOOL kicked = [member[@"kicked"] boolValue];
     BOOL muted = LGGRoupSafeBool(member[@"muted"]) || LGGRoupSafeBool(member[@"mute"]);
+    BOOL isMe = [STR(member[@"id"]) isEqualToString:LGMeId()];
+    BOOL isTargetOwner = [role isEqualToString:@"owner"] || [STR(self.group[@"owner"]) isEqualToString:STR(member[@"id"])];
+    BOOL isTargetAdmin = [role isEqualToString:@"admin"];
+
+    UIView *av = [[UIView alloc] initWithFrame:CGRectMake(12, 16, 44, 44)];
+    av.backgroundColor = M3High();
+    av.layer.cornerRadius = 22;
+    av.clipsToBounds = YES;
+    [card addSubview:av];
+    NSString *mUrl = AbsoluteURL(member[@"avatar"]);
+    if (mUrl.length) {
+        __weak UIView *weakAv = av;
+        [LGMedia imageFor:mUrl completion:^(UIImage *image) {
+            if (!image) { return; }
+            UIImageView *iv = [[UIImageView alloc] initWithFrame:weakAv.bounds];
+            iv.image = image;
+            iv.contentMode = UIViewContentModeScaleAspectFill;
+            [weakAv addSubview:iv];
+        }];
+    } else {
+        NSString *iniText = name.length ? [name substringToIndex:1] : @"?";
+        UILabel *ini = LBL(CGRectMake(0, 0, 44, 44), iniText, 17, UIFontWeightSemibold, M3OnSurface());
+        ini.textAlignment = NSTextAlignmentCenter;
+        [av addSubview:ini];
+    }
+
+    UILabel *nameLabel = LBL(CGRectMake(66, 12, cardW - 240, 20), name.length ? name : [NSString stringWithFormat:@"UID %@", STR(member[@"id"])],
+                             15, UIFontWeightSemibold, M3OnSurface());
+    [card addSubview:nameLabel];
+
     NSMutableArray *tags = [NSMutableArray array];
-    if ([role isEqualToString:@"owner"] || ([STR(member[@"id"]) isEqualToString:LGMeId()] && [self isOwner])) { [tags addObject:@"群主"]; }
-    else if ([role isEqualToString:@"admin"]) { [tags addObject:@"管理员"]; }
+    if (isTargetOwner || (isMe && [self isOwner])) { [tags addObject:@"群主"]; }
+    else if (isTargetAdmin) { [tags addObject:@"管理员"]; }
     if (kicked) { [tags addObject:@"已移除"]; }
     else if (muted) { [tags addObject:@"已禁言"]; }
-    cell.detailTextLabel.text = tags.count ? [tags componentsJoinedByString:@" · "] : @"普通成员";
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:11];
+    if (isMe) { [tags addObject:@"我"]; }
+    NSString *tagText = tags.count ? [tags componentsJoinedByString:@" · "] : @"普通成员";
+    UILabel *tagLabel = LBL(CGRectMake(66, 34, cardW - 240, 18), tagText, 11.5, UIFontWeightRegular, M3Variant());
+    [card addSubview:tagLabel];
 
-    NSString *actionTitle = nil;
-    if (!kicked) {
-        if (![role isEqualToString:@"owner"] && ![STR(member[@"id"]) isEqualToString:LGMeId()]) {
-            actionTitle = muted ? @"解禁" : @"禁言";
-        }
+    /* 按钮组：群主/管理员才有；普通成员和别人看自己都没有 */
+    BOOL canTouch = ([self isOwner] ? !isTargetOwner : (!isTargetOwner && !isTargetAdmin)) && !isMe;
+    if (!canTouch) { return cell; }
+    if (![self canManage]) { return cell; }
+
+    NSMutableArray *buttons = [NSMutableArray array];
+    if (kicked) {
+        [buttons addObject:@[@"恢复", @(8601)]];
     } else {
-        actionTitle = @"恢复";
+        [buttons addObject:@[(muted ? @"解除禁言" : @"禁言"), @(muted ? 8604 : 8602)]];
+        [buttons addObject:@[@"移出", @(8603)]];
+        if ([self isOwner]) {
+            [buttons addObject:@[(isTargetAdmin ? @"取消管理员" : @"设为管理员"), @(isTargetAdmin ? 8606 : 8605)]];
+        }
     }
-    if (!actionTitle.length) { cell.accessoryView = nil; return cell; }
-    UIButton *action = [UIButton buttonWithType:UIButtonTypeSystem];
-    action.frame = CGRectMake(0, 0, 62, 30);
-    [action setTitle:actionTitle forState:UIControlStateNormal];
-    action.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-    [action setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    action.backgroundColor = kicked ? M3Primary() : (muted ? M3Variant() : [UIColor colorWithRed:0.95 green:0.60 blue:0.30 alpha:1]);
-    action.layer.cornerRadius = 15;
-    action.tag = 8600 + indexPath.row;
-    [action addTarget:self action:@selector(actionTapped:) forControlEvents:UIControlEventTouchUpInside];
-    cell.accessoryView = action;
+    CGFloat bx = 66;
+    CGFloat by = 56;
+    for (NSArray *info in buttons) {
+        NSString *title = info[0];
+        NSInteger action = [info[1] integerValue];
+        CGSize textSize = [title sizeWithAttributes:@{NSFontAttributeName: [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium]}];
+        CGFloat bw = textSize.width + 18;
+        if (bx + bw > cardW - 12) { bx = 66; by += 26; }
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.frame = CGRectMake(bx, by, bw, 22);
+        [button setTitle:title forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
+        [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        UIColor *bg = M3Primary();
+        if (action == 8603) { bg = [UIColor colorWithRed:0.95 green:0.42 blue:0.42 alpha:1]; }
+        else if (action == 8602) { bg = [UIColor colorWithRed:0.95 green:0.60 blue:0.30 alpha:1]; }
+        else if (action == 8604) { bg = M3Variant(); }
+        else if (action == 8605 || action == 8606) { bg = [UIColor colorWithRed:0.16 green:0.44 blue:0.94 alpha:1]; }
+        button.backgroundColor = bg;
+        button.layer.cornerRadius = 11;
+        button.tag = action;
+        button.accessibilityIdentifier = STR(member[@"id"]);
+        objc_setAssociatedObject(button, "gm.uid", STR(member[@"id"]), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [button addTarget:self action:@selector(memberAction:) forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:button];
+        bx += bw + 8;
+    }
     return cell;
 }
 
-- (void)actionTapped:(UIButton *)sender {
-    NSInteger index = sender.tag - 8600;
-    NSArray *list = [self members];
-    if (index < 0 || index >= (NSInteger)list.count) { return; }
-    NSDictionary *member = list[index];
-    NSString *uid = STR(member[@"id"]);
-    BOOL kicked = [member[@"kicked"] boolValue];
-    BOOL muted = LGGRoupSafeBool(member[@"muted"]) || LGGRoupSafeBool(member[@"mute"]);
-    if (kicked) { [self groupOp:@"/group_unkick" uid:uid]; return; }
-    [self muteMember:uid on:!muted];
+- (void)memberAction:(UIButton *)sender {
+    NSString *uid = objc_getAssociatedObject(sender, "gm.uid");
+    if (!uid.length) { return; }
+    NSInteger action = sender.tag;
+    if (action == 8602) { [self muteMember:uid on:YES]; }
+    else if (action == 8604) { [self muteMember:uid on:NO]; }
+    else if (action == 8603) { [self groupOp:@"/group_kick" uid:uid]; }
+    else if (action == 8601) { [self groupOp:@"/group_unkick" uid:uid]; }
+    else if (action == 8605) { [self groupOp:@"/group_set_admin" uid:uid]; }
+    else if (action == 8606) { [self groupOp:@"/group_unset_admin" uid:uid]; }
 }
 
 - (void)muteMember:(NSString *)uid on:(BOOL)on {
@@ -1024,48 +1195,6 @@ void LGGroupPrefetch(NSInteger gid) {
             if (self_.onChanged) { self_.onChanged(); }
         });
     }];
-}
-
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NSDictionary *member = [self members][indexPath.row];
-    NSString *uid = STR(member[@"id"]);
-    if ([uid isEqualToString:LGMeId()]) { return; }
-    NSString *role = STR(member[@"role"]);
-    BOOL targetOwner = [role isEqualToString:@"owner"] || [STR(self.group[@"owner"]) isEqualToString:uid];
-    if (![self isOwner] && ([role isEqualToString:@"admin"] || targetOwner)) {
-        LGToast(@"管理员只能管理普通成员");
-        return;
-    }
-    __weak typeof(self) weakSelf = self;
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:STR(member[@"name"]) ?: @"成员"
-                                                                  message:nil
-                                                           preferredStyle:UIAlertControllerStyleActionSheet];
-    BOOL kicked = [member[@"kicked"] boolValue];
-    if (kicked) {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"恢复成员" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            [weakSelf groupOp:@"/group_unkick" uid:uid];
-        }]];
-    } else {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"移出群聊" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
-            [weakSelf groupOp:@"/group_kick" uid:uid];
-        }]];
-        if ([self isOwner] && !targetOwner) {
-            if ([role isEqualToString:@"admin"]) {
-                [sheet addAction:[UIAlertAction actionWithTitle:@"取消管理员" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-                    [weakSelf groupOp:@"/group_unset_admin" uid:uid];
-                }]];
-            } else {
-                [sheet addAction:[UIAlertAction actionWithTitle:@"设为管理员" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-                    [weakSelf groupOp:@"/group_set_admin" uid:uid];
-                }]];
-            }
-        }
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = self.view;
-    sheet.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
-    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 @end
