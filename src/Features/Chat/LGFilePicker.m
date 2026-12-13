@@ -640,11 +640,23 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
                 }
             }
         }
+        NSString *myRoleValue = STR(group[@"my_role"]);
+        if (!myRoleValue.length) {
+            NSString *meId = LGMeId();
+            if ([STR(group[@"owner"]) isEqualToString:meId]) { myRoleValue = @"owner"; }
+            else {
+                for (NSDictionary *one in ([group[@"members"] isKindOfClass:[NSArray class]] ? group[@"members"] : @[])) {
+                    if ([STR(one[@"id"]) isEqualToString:meId]) { myRoleValue = STR(one[@"role"]); break; }
+                }
+            }
+        }
+        if (myRoleValue.length) { LGSetMyGroupRole(gidValue, myRoleValue); }
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) self_ = weakSelf;
             if (!self_) { return; }
             self_.selfGroupMuted = !allowed;
             [self_ layoutChrome];
+            [self_ reloadMessages];
         });
     }];
 }
@@ -2811,7 +2823,8 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         NSInteger mineGid = [[[self conv] objectForKey:@"gid"] integerValue];
         if (mineGid > 0) {
             NSDictionary *ownGroup = LGGroupCached(mineGid);
-            NSString *ownRole = STR(ownGroup[@"my_role"]);
+            NSString *ownRole = LGMyGroupRole(mineGid);
+            if (!ownRole.length) { ownRole = STR(ownGroup[@"my_role"]); }
             if (!ownRole.length) {
                 for (NSDictionary *own in ([ownGroup[@"members"] isKindOfClass:[NSArray class]] ? ownGroup[@"members"] : @[])) {
                     if ([STR(own[@"id"]) isEqualToString:LGMeId()]) { ownRole = STR(own[@"role"]); break; }

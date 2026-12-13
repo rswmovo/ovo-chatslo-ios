@@ -22,7 +22,10 @@ extern NSInteger LGCoinsValue;
 extern BOOL LGCoinsInfiniteFlag;
 extern NSString *const LGCoinsChangedNote;
 void LGCoinsSet(NSInteger coins, BOOL infinite);
-NSDictionary *LGGroupCached(NSInteger gid);;
+NSDictionary *LGGroupCached(NSInteger gid);
+/* 我在这个群里的角色：owner / admin / member，持久化，避免群资料没回来时聊天页拿不到 */
+NSString *LGMyGroupRole(NSInteger gid);
+void LGSetMyGroupRole(NSInteger gid, NSString *role);
 void LGGroupStore(NSInteger gid, NSDictionary *group);;
 void LGGroupPrefetch(NSInteger gid);;
 void LGUploadImageProgress(UIImage *image, void (^progress)(double), void (^done)(NSString *url));;
