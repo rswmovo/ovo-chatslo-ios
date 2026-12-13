@@ -1,5 +1,26 @@
 #import "LGUmbrella.h"
 
+/* 服务端字段有的返回布尔、有的返回数组（禁言名单/移除名单），一律安全取值，别直接 boolValue */
+static BOOL LGSafeBool(id value) {
+    if ([value isKindOfClass:[NSNumber class]]) { return [value boolValue]; }
+    if ([value isKindOfClass:[NSString class]]) {
+        NSString *lower = [(NSString *)value lowercaseString];
+        return ([lower isEqualToString:@"1"] || [lower isEqualToString:@"true"] || [lower isEqualToString:@"yes"]);
+    }
+    return NO;
+}
+
+static BOOL LGFlagListHasMe(id list) {
+    if (![list isKindOfClass:[NSArray class]]) { return NO; }
+    NSString *me = LGMeId();
+    for (id one in (NSArray *)list) {
+        if ([one isKindOfClass:[NSDictionary class]]) {
+            if ([STR(((NSDictionary *)one)[@"id"]) isEqualToString:me]) { return YES; }
+        } else if ([STR(one) isEqualToString:me]) { return YES; }
+    }
+    return NO;
+}
+
 /* 文件级辅助函数（原在类体内） */
 NSString *LGMsgHiddenKey(NSString *convKey) {
     return [NSString stringWithFormat:@"lg.hidden.%@", convKey ?: @"none"];
@@ -592,8 +613,15 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         NSDictionary *group = [json[@"group"] isKindOfClass:[NSDictionary class]] ? json[@"group"] : nil;
         if (!group) { return; }
         LGGroupStore(gidValue, group);
-        BOOL muted = [group[@"mute_all"] boolValue] || [group[@"i_am_muted"] boolValue] || [group[@"muted"] boolValue];
-        if ([group[@"i_am_kicked"] boolValue] || [group[@"kicked"] boolValue]) {
+        id mutedValue = group[@"muted"];
+        BOOL muted = LGSafeBool(group[@"mute_all"]) || LGSafeBool(group[@"i_am_muted"]);
+        if ([mutedValue isKindOfClass:[NSArray class]]) { muted = muted || LGFlagListHasMe(mutedValue); }
+        else if (mutedValue) { muted = muted || LGSafeBool(mutedValue); }
+        id kickedValue = group[@"kicked"];
+        BOOL iAmKicked = LGSafeBool(group[@"i_am_kicked"]);
+        if ([kickedValue isKindOfClass:[NSArray class]]) { iAmKicked = iAmKicked || LGFlagListHasMe(kickedValue); }
+        else if (kickedValue) { iAmKicked = iAmKicked || LGSafeBool(kickedValue); }
+        if (iAmKicked) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 typeof(self) self_ = weakSelf;
                 if (!self_) { return; }

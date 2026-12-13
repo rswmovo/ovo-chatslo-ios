@@ -1,5 +1,26 @@
 #import "LGUmbrella.h"
 
+/* 禁言/移除字段可能是布尔也可能是名单数组，统一安全取值 */
+static BOOL LGGRoupSafeBool(id value) {
+    if ([value isKindOfClass:[NSNumber class]]) { return [value boolValue]; }
+    if ([value isKindOfClass:[NSString class]]) {
+        NSString *lower = [(NSString *)value lowercaseString];
+        return ([lower isEqualToString:@"1"] || [lower isEqualToString:@"true"] || [lower isEqualToString:@"yes"]);
+    }
+    return NO;
+}
+
+static BOOL LGGroupFlagListHasMe(id list) {
+    if (![list isKindOfClass:[NSArray class]]) { return NO; }
+    NSString *me = LGMeId();
+    for (id one in (NSArray *)list) {
+        if ([one isKindOfClass:[NSDictionary class]]) {
+            if ([STR(((NSDictionary *)one)[@"id"]) isEqualToString:me]) { return YES; }
+        } else if ([STR(one) isEqualToString:me]) { return YES; }
+    }
+    return NO;
+}
+
 #pragma mark - 群资料
 
 
@@ -140,7 +161,11 @@ void LGGroupPrefetch(NSInteger gid) {
         LGGroupStore(self_.gid, json[@"group"]);
         dispatch_async(dispatch_get_main_queue(), ^{
             self_.group = json[@"group"];
-            if ([json[@"group"][@"i_am_kicked"] boolValue]) {
+            id kickedFlag = json[@"group"][@"kicked"];
+            BOOL meKicked = LGGRoupSafeBool(json[@"group"][@"i_am_kicked"]);
+            if ([kickedFlag isKindOfClass:[NSArray class]]) { meKicked = meKicked || LGGroupFlagListHasMe(kickedFlag); }
+            else if (kickedFlag) { meKicked = meKicked || LGGRoupSafeBool(kickedFlag); }
+            if (meKicked) {
                 LGToast(@"你已被剔除出该群");
                 [[LGChatStore shared].conversations removeObjectForKey:[NSString stringWithFormat:@"g:%ld", (long)self_.gid]];
                 [[LGChatStore shared] save];
@@ -153,8 +178,22 @@ void LGGroupPrefetch(NSInteger gid) {
 }
 
 - (NSArray *)members { return [self.group[@"members"] isKindOfClass:[NSArray class]] ? self.group[@"members"] : @[]; }
-- (BOOL)isOwner { return [STR(self.group[@"my_role"]) isEqualToString:@"owner"]; }
-- (BOOL)canManage { return [self isOwner] || [STR(self.group[@"my_role"]) isEqualToString:@"admin"]; }
+/* my_role 服务端没返回时，用 owner 字段和自己成员表里的 role 兜底，别把管理入口藏没了 */
+- (NSString *)myRole {
+    NSString *role = STR(self.group[@"my_role"]);
+    if (role.length) { return role; }
+    NSString *me = LGMeId();
+    if ([STR(self.group[@"owner"]) isEqualToString:me]) { return @"owner"; }
+    for (NSDictionary *one in [self members]) {
+        if ([STR(one[@"id"]) isEqualToString:me]) {
+            role = STR(one[@"role"]);
+            break;
+        }
+    }
+    return role.length ? role : @"member";
+}
+- (BOOL)isOwner { return [[self myRole] isEqualToString:@"owner"]; }
+- (BOOL)canManage { NSString *role = [self myRole]; return [role isEqualToString:@"owner"] || [role isEqualToString:@"admin"]; }
 
 /* 统一卡片背景：微信那种深灰大圆角块 */
 - (UIView *)cardWithFrame:(CGRect)frame {
@@ -306,8 +345,8 @@ void LGGroupPrefetch(NSInteger gid) {
             badge.textAlignment = NSTextAlignmentCenter;
             [box addSubview:badge];
         }
-        BOOL memberMuted = [member[@"muted"] boolValue] || [member[@"mute"] boolValue];
-        BOOL memberKicked = [member[@"kicked"] boolValue];
+        BOOL memberMuted = LGGRoupSafeBool(member[@"muted"]) || LGGRoupSafeBool(member[@"mute"]);
+        BOOL memberKicked = LGGRoupSafeBool(member[@"kicked"]);
         if (memberMuted || memberKicked) {
             UILabel *flag = LBL(CGRectMake((cellW - 40) / 2, 48, 40, 14),
                                 memberKicked ? @" 已移除 " : @" 已禁言 ", 8.5, UIFontWeightBold, [UIColor whiteColor]);
@@ -545,8 +584,8 @@ void LGGroupPrefetch(NSInteger gid) {
     NSString *uid = STR(member[@"id"]);
     NSString *name = STR(member[@"name"]);
     NSString *role = STR(member[@"role"]);
-    BOOL muted = [member[@"muted"] boolValue] || [member[@"mute"] boolValue];
-    BOOL kicked = [member[@"kicked"] boolValue];
+    BOOL muted = LGGRoupSafeBool(member[@"muted"]) || LGGRoupSafeBool(member[@"mute"]);
+    BOOL kicked = LGGRoupSafeBool(member[@"kicked"]);
     BOOL iAmOwner = [self isOwner];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
