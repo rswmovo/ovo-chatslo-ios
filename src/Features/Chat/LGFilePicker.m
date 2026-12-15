@@ -2749,6 +2749,8 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.mediaView.image = nil;
     cell.avatarView.hidden = mine;
     NSString *senderRole = STR(message[@"from_role"]);
+    /* 站长（UID 1）：不管什么角色都挂「站长」 */
+    BOOL webmasterSender = [STR(message[@"from"]) isEqualToString:@"1"];
     BOOL ownerSender = [senderRole isEqualToString:@"owner"];
     if (!mine && grouped && !ownerSender) {
         NSInteger gidValue = [[[self conv] objectForKey:@"gid"] integerValue];
@@ -2803,9 +2805,10 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.nameLabel.frame = CGRectMake(quoteX, 8, width - 80, 16);
         cell.nameLabel.textAlignment = NSTextAlignmentLeft;
         cell.nameLabel.text = peerName.length ? peerName : @"";
-        cell.roleBadge.hidden = !senderRole.length;
-        if (senderRole.length) {
-            cell.roleBadge.text = [senderRole isEqualToString:@"owner"] ? @"群主" : @"管理员";
+        cell.roleBadge.hidden = (!senderRole.length && !webmasterSender);
+        if (senderRole.length || webmasterSender) {
+            cell.roleBadge.text = webmasterSender ? @"站长" : ([senderRole isEqualToString:@"owner"] ? @"群主" : @"管理员");
+            cell.roleBadge.backgroundColor = webmasterSender ? [UIColor colorWithRed:0.922 green:0.659 blue:0.200 alpha:1.0] : M3Primary();
             CGSize nameSize = [cell.nameLabel.text sizeWithAttributes:@{NSFontAttributeName: cell.nameLabel.font}];
             CGFloat bx = quoteX + nameSize.width + 5;
             cell.roleBadge.frame = CGRectMake(bx, 8, [cell.roleBadge.text sizeWithAttributes:@{NSFontAttributeName: cell.roleBadge.font}].width + 10, 14);
@@ -2831,9 +2834,11 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
                 }
             }
             if (!ownRole.length && [STR(ownGroup[@"owner"]) isEqualToString:LGMeId()]) { ownRole = @"owner"; }
-            if ([ownRole isEqualToString:@"owner"] || [ownRole isEqualToString:@"admin"]) {
+            BOOL meWebmaster = [LGMeId() isEqualToString:@"1"];
+            if (meWebmaster || [ownRole isEqualToString:@"owner"] || [ownRole isEqualToString:@"admin"]) {
                 cell.roleBadge.hidden = NO;
-                cell.roleBadge.text = [ownRole isEqualToString:@"owner"] ? @"群主" : @"管理员";
+                cell.roleBadge.text = meWebmaster ? @"站长" : ([ownRole isEqualToString:@"owner"] ? @"群主" : @"管理员");
+                cell.roleBadge.backgroundColor = meWebmaster ? [UIColor colorWithRed:0.922 green:0.659 blue:0.200 alpha:1.0] : M3Primary();
                 CGFloat badgeW = [cell.roleBadge.text sizeWithAttributes:@{NSFontAttributeName: cell.roleBadge.font}].width + 10;
                 CGSize mineNameSize = cell.nameLabel.attributedText.length ? [cell.nameLabel.attributedText size] : CGSizeZero;
                 cell.roleBadge.frame = CGRectMake(width - 56 - mineNameSize.width - badgeW - 5, 8, badgeW, 14);
