@@ -2805,13 +2805,29 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.nameLabel.frame = CGRectMake(quoteX, 8, width - 80, 16);
         cell.nameLabel.textAlignment = NSTextAlignmentLeft;
         cell.nameLabel.text = peerName.length ? peerName : @"";
-        cell.roleBadge.hidden = (!senderRole.length && !webmasterSender);
-        if (senderRole.length || webmasterSender) {
-            cell.roleBadge.text = webmasterSender ? @"站长" : ([senderRole isEqualToString:@"owner"] ? @"群主" : @"管理员");
-            cell.roleBadge.backgroundColor = webmasterSender ? [UIColor colorWithRed:0.922 green:0.659 blue:0.200 alpha:1.0] : M3Primary();
+        /* 站长和群主/管理员是两种身份，同时存在就并排挂两枚标签 */
+        NSMutableArray *peerBadges = [NSMutableArray array];
+        if (webmasterSender) {
+            [peerBadges addObject:@[@"站长", [UIColor colorWithRed:0.922 green:0.659 blue:0.200 alpha:1.0]]];
+        }
+        if (senderRole.length) {
+            [peerBadges addObject:@[([senderRole isEqualToString:@"owner"] ? @"群主" : @"管理员"), M3Primary()]];
+        }
+        cell.roleBadge.hidden = peerBadges.count < 1;
+        cell.roleBadge2.hidden = peerBadges.count < 2;
+        if (peerBadges.count) {
             CGSize nameSize = [cell.nameLabel.text sizeWithAttributes:@{NSFontAttributeName: cell.nameLabel.font}];
             CGFloat bx = quoteX + nameSize.width + 5;
-            cell.roleBadge.frame = CGRectMake(bx, 8, [cell.roleBadge.text sizeWithAttributes:@{NSFontAttributeName: cell.roleBadge.font}].width + 10, 14);
+            NSArray *peerLabels = @[cell.roleBadge, cell.roleBadge2];
+            for (NSInteger bi = 0; bi < peerBadges.count; bi++) {
+                UILabel *badgeView = peerLabels[bi];
+                NSArray *item = peerBadges[bi];
+                badgeView.text = item[0];
+                badgeView.backgroundColor = item[1];
+                CGFloat badgeW = [badgeView.text sizeWithAttributes:@{NSFontAttributeName: badgeView.font}].width + 10;
+                badgeView.frame = CGRectMake(bx, 8, badgeW, 14);
+                bx += badgeW + 4;
+            }
         }
     } else if (mine) {
         NSString *myName = STR([LGSession user][@"name"]);
@@ -2835,13 +2851,29 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
             }
             if (!ownRole.length && [STR(ownGroup[@"owner"]) isEqualToString:LGMeId()]) { ownRole = @"owner"; }
             BOOL meWebmaster = [LGMeId() isEqualToString:@"1"];
-            if (meWebmaster || [ownRole isEqualToString:@"owner"] || [ownRole isEqualToString:@"admin"]) {
-                cell.roleBadge.hidden = NO;
-                cell.roleBadge.text = meWebmaster ? @"站长" : ([ownRole isEqualToString:@"owner"] ? @"群主" : @"管理员");
-                cell.roleBadge.backgroundColor = meWebmaster ? [UIColor colorWithRed:0.922 green:0.659 blue:0.200 alpha:1.0] : M3Primary();
-                CGFloat badgeW = [cell.roleBadge.text sizeWithAttributes:@{NSFontAttributeName: cell.roleBadge.font}].width + 10;
+            NSMutableArray *mineBadges = [NSMutableArray array];
+            if (meWebmaster) {
+                [mineBadges addObject:@[@"站长", [UIColor colorWithRed:0.922 green:0.659 blue:0.200 alpha:1.0]]];
+            }
+            if ([ownRole isEqualToString:@"owner"] || [ownRole isEqualToString:@"admin"]) {
+                [mineBadges addObject:@[([ownRole isEqualToString:@"owner"] ? @"群主" : @"管理员"), M3Primary()]];
+            }
+            cell.roleBadge.hidden = mineBadges.count < 1;
+            cell.roleBadge2.hidden = mineBadges.count < 2;
+            if (mineBadges.count) {
                 CGSize mineNameSize = cell.nameLabel.attributedText.length ? [cell.nameLabel.attributedText size] : CGSizeZero;
-                cell.roleBadge.frame = CGRectMake(width - 56 - mineNameSize.width - badgeW - 5, 8, badgeW, 14);
+                CGFloat rightEdge = width - 56 - mineNameSize.width - 5;
+                NSArray *mineLabels = @[cell.roleBadge, cell.roleBadge2];
+                for (NSInteger bi = mineBadges.count - 1; bi >= 0; bi--) {
+                    UILabel *badgeView = mineLabels[bi];
+                    NSArray *item = mineBadges[bi];
+                    badgeView.text = item[0];
+                    badgeView.backgroundColor = item[1];
+                    CGFloat badgeW = [badgeView.text sizeWithAttributes:@{NSFontAttributeName: badgeView.font}].width + 10;
+                    rightEdge -= badgeW;
+                    badgeView.frame = CGRectMake(rightEdge, 8, badgeW, 14);
+                    rightEdge -= 4;
+                }
             }
         }
     }

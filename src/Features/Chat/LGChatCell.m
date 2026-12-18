@@ -624,6 +624,15 @@
     self.roleBadge.hidden = YES;
     [self.contentView addSubview:self.roleBadge];
 
+    self.roleBadge2 = LBL(CGRectZero, @"群主", 9, UIFontWeightSemibold, [UIColor whiteColor]);
+    self.roleBadge2.textAlignment = NSTextAlignmentCenter;
+    self.roleBadge2.backgroundColor = M3Primary();
+    self.roleBadge2.layer.cornerRadius = 7;
+    self.roleBadge2.layer.cornerCurve = kCACornerCurveContinuous;
+    self.roleBadge2.clipsToBounds = YES;
+    self.roleBadge2.hidden = YES;
+    [self.contentView addSubview:self.roleBadge2];
+
     self.bubble = [[UIView alloc] initWithFrame:CGRectZero];
     self.bubble.layer.cornerRadius = 16;
     self.bubble.layer.cornerCurve = kCACornerCurveContinuous;

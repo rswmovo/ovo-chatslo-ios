@@ -1108,7 +1108,7 @@ void LGGroupPrefetch(NSInteger gid) {
 
     NSMutableArray *tags = [NSMutableArray array];
     if ([STR(member[@"id"]) isEqualToString:@"1"]) { [tags addObject:@"站长"]; }
-    else if (isTargetOwner || (isMe && [self isOwner])) { [tags addObject:@"群主"]; }
+    if (isTargetOwner || (isMe && [self isOwner])) { [tags addObject:@"群主"]; }
     else if (isTargetAdmin) { [tags addObject:@"管理员"]; }
     if (kicked) { [tags addObject:@"已移除"]; }
     else if (muted) { [tags addObject:@"已禁言"]; }

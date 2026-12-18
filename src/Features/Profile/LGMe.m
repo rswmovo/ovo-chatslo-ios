@@ -266,7 +266,7 @@
 }
 
 - (void)reloadQR {
-    self.payloadLabel.text = self.payload ?: @"";
+    self.payloadLabel.text = self.qrCaption ?: @"";
     CIFilter *filter = [CIFilter filterWithName:@"CIQRCodeGenerator"];
     [filter setValue:[(self.payload ?: @"") dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
     [filter setValue:@"H" forKey:@"inputCorrectionLevel"];
@@ -284,6 +284,8 @@
     self.payload = [NSString stringWithFormat:@"ovo-chatslo://user?id=%@", LGMeId()];
     self.titleText = @"我的二维码";
     [super viewDidLoad];
+    self.qrCaption = [NSString stringWithFormat:@"UID %@", LGMeId()];
+    [self reloadQR];
 }
 @end
 
@@ -300,6 +302,8 @@
         NSString *link = STR(group[@"join_link"]);
         if (link.length) {
             self_.payload = link;
+            /* 二维码里画链接就够了，下面只写群号，绝对不能把服务器地址露出来 */
+            self_.qrCaption = [NSString stringWithFormat:@"群号 %ld", (long)self_.gid];
             [self_ reloadQR];
         }
     }];

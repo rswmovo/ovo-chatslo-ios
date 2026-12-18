@@ -7,6 +7,8 @@
 @property (nonatomic, strong) UILabel *textLabel2;
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *roleBadge;
+/** 第二枚角色标签：站长与群主/管理员同时存在时并排显示 */
+@property (nonatomic, strong) UILabel *roleBadge2;
 @property (nonatomic, strong) UILabel *metaLabel;
 @property (nonatomic, strong) UIImageView *avatarView;
 @property (nonatomic, strong) UIImageView *mediaView;

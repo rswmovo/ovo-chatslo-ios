@@ -12,8 +12,8 @@
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _titles = @[@"扫一扫加入群聊", @"添加好友", @"创建群聊"];
-        _icons = @[@"qrcode.viewfinder", @"person.badge.plus", @"person.3.fill"];
+        _titles = @[@"搜索好友", @"搜索聊天记录", @"扫一扫加入群聊", @"添加好友", @"创建群聊"];
+        _icons = @[@"magnifyingglass", @"text.magnifyingglass", @"qrcode.viewfinder", @"person.badge.plus", @"person.3.fill"];
         self.modalPresentationStyle = UIModalPresentationOverFullScreen;
         self.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     }
@@ -62,7 +62,7 @@
         [_card addSubview:row];
 
         if (LGKawaiiOn()) {
-            NSString *sticker = @[@"kw_act_usagi.png", @"kw_act_hachi.png", @"kw_act_chii.png"][i];
+            NSString *sticker = @[@"kw_act_usagi.png", @"kw_act_hachi.png", @"kw_act_chii.png"][i % 3];
             UIImage *img = LGKawaiiImage(sticker);
             if (img) {
                 UIImageView *friend = [[UIImageView alloc] initWithImage:img];
@@ -109,7 +109,11 @@
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
 
-    UILabel *listTitle = LBL(CGRectMake(24, 58, 200, 32), @"好友", 26, UIFontWeightBold, M3OnSurface());
+    UILabel *listTitle = LBL(CGRectMake(56, 58, w - 112, 32), @"加载中", 26, UIFontWeightBold, M3OnSurface());
+    listTitle.textAlignment = NSTextAlignmentCenter;
+    listTitle.adjustsFontSizeToFitWidth = YES;
+    listTitle.minimumScaleFactor = 0.7;
+    self.listTitleLabel = listTitle;
     listTitle.userInteractionEnabled = YES;
     UILongPressGestureRecognizer *titlePress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(titleLongPressed:)];
     titlePress.minimumPressDuration = 0.5;
@@ -122,18 +126,6 @@
     plus.tintColor = M3Primary();
     plus.tag = 7501;
     [self.view addSubview:plus];
-
-    self.searchField = FIELD(CGRectMake(20, 100, w - 40, 42), @"搜索会话或联系人", NO);
-    self.searchField.delegate = self;
-    self.searchField.returnKeyType = UIReturnKeyDone;
-    UIButton *searchAll = [UIButton buttonWithType:UIButtonTypeSystem];
-    searchAll.frame = CGRectMake(0, 0, 40, 40);
-    [searchAll setImage:[UIImage systemImageNamed:@"magnifyingglass"] forState:UIControlStateNormal];
-    searchAll.tintColor = M3Primary();
-    [searchAll addTarget:self action:@selector(openMessageSearch) forControlEvents:UIControlEventTouchUpInside];
-    self.searchField.rightView = searchAll;
-    self.searchField.rightViewMode = UITextFieldViewModeAlways;
-    [self.view addSubview:self.searchField];
 
     /* 好友页不再放「好友 / 联系人」切换，联系人统一走通讯录 */
     if (!self.segment) {
@@ -229,8 +221,7 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
-    self.table.frame = CGRectMake(0, 154, w, self.view.bounds.size.height - 154 - 110);
-    self.searchField.frame = CGRectMake(20, 100, w - 40, 42);
+    self.table.frame = CGRectMake(0, 104, w, self.view.bounds.size.height - 104 - 110);
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -244,8 +235,19 @@
 }
 
 - (void)reloadAll {
+    if (!self.listsLoaded) { self.listTitleLabel.text = @"拉取中"; }
     [[LGChatStore shared] refreshMeta];
     [self reloadLists];
+}
+
+/** 标题 = 应用名，有未读就在后面带括号数量 */
+- (void)updateTitleLabel {
+    if (!self.listsLoaded) { return; }
+    NSInteger n = [[LGChatStore shared] totalUnread] + (NSInteger)self.pendingList.count;
+    NSString *app = [[[NSBundle mainBundle] localizedInfoDictionary] objectForKey:@"CFBundleDisplayName"];
+    if (!app.length) { app = @"ovo-chatslo"; }
+    self.listTitleLabel.text = n > 0 ? [NSString stringWithFormat:@"%@(%ld)", app, (long)n] : app;
+    if (self.onUnread) { self.onUnread(n); }
 }
 
 - (void)reloadLists {
@@ -272,6 +274,8 @@
     }
     if (self.listSignature.length && [self.listSignature isEqualToString:sig]) {
         self.pendingList = store.requests ?: @[];
+        self.listsLoaded = YES;
+        [self updateTitleLabel];
         return;
     }
     self.listSignature = sig;
@@ -279,7 +283,8 @@
     self.pendingList = store.requests ?: @[];
     [self rebuildContactGroups];
     [self.table reloadData];
-    if (self.onUnread) { self.onUnread([store totalUnread] + (NSInteger)self.pendingList.count); }
+    self.listsLoaded = YES;
+    [self updateTitleLabel];
 }
 
 - (void)dealloc {
@@ -649,11 +654,15 @@
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
         if (index == 0) {
+            [self_ addFriendTapped];
+        } else if (index == 1) {
+            [self_ openMessageSearch];
+        } else if (index == 2) {
             LGGroupScanViewController *scan = [[LGGroupScanViewController alloc] init];
             UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:scan];
             nav.modalPresentationStyle = UIModalPresentationFullScreen;
             [self_ presentViewController:nav animated:YES completion:nil];
-        } else if (index == 1) {
+        } else if (index == 3) {
             [self_ addFriendTapped];
         } else {
             [self_ newGroupTapped];

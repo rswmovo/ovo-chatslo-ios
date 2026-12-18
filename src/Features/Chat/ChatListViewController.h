@@ -15,6 +15,9 @@
 @property (nonatomic, strong) NSArray *contactLetters;
 @property (nonatomic, strong) NSArray *contactGroups;
 @property (nonatomic, assign) BOOL reloadScheduled;
+@property (nonatomic, strong) UILabel *listTitleLabel;
+@property (nonatomic, assign) BOOL listsLoaded;
+- (void)updateTitleLabel;
 - (void)reloadAll;
 - (void)reloadLists;
 @end
