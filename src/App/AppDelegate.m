@@ -68,6 +68,8 @@ UIViewController *LGTopVisibleController(void) {
                                     withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
     [[AVAudioSession sharedInstance] setActive:YES error:nil];
     LGFontRegisterAll();
+    /* 签名时勾了液态玻璃才铺玻璃外观，普通签名保持原样 */
+    LGLiquidGlassInstall();
     LGKawaiiPrepare();
     if (LGKawaiiOn()) {
         [UIView appearance].tintColor = LGKawaiiColor(3);

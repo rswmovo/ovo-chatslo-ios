@@ -109,7 +109,7 @@
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
 
-    UILabel *listTitle = LBL(CGRectMake(56, 58, w - 112, 32), @"加载中", 26, UIFontWeightBold, M3OnSurface());
+    UILabel *listTitle = LBL(CGRectMake(56, 60, w - 112, 28), @"加载中", 20, UIFontWeightBold, M3OnSurface());
     listTitle.textAlignment = NSTextAlignmentCenter;
     listTitle.adjustsFontSizeToFitWidth = YES;
     listTitle.minimumScaleFactor = 0.7;
