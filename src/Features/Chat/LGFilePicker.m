@@ -81,9 +81,12 @@ NSAttributedString *LGChatText(NSDictionary *message, BOOL mine) {
     static NSCache *attrCache = nil;
     static dispatch_once_t aOnce;
     dispatch_once(&aOnce, ^{ attrCache = [[NSCache alloc] init]; attrCache.countLimit = 300; });
-    NSString *akey = [NSString stringWithFormat:@"%@|%d|%d|%lu", STR(message[@"id"]), mine ? 1 : 0,
+    NSString *trMidKey = STR(message[@"id"]);
+    NSString *akey = [NSString stringWithFormat:@"%@|%d|%d|%lu|%d|%d", trMidKey, mine ? 1 : 0,
                       [message[@"_lgExpanded"] boolValue] ? 1 : 0,
-                      (unsigned long)[STR(message[@"content"]) hash]];
+                      (unsigned long)[STR(message[@"content"]) hash],
+                      LGTranslateCached(trMidKey).length ? 1 : 0,
+                      LGTranslateShowingOrg(trMidKey) ? 1 : 0];
     NSAttributedString *cachedAttr = [attrCache objectForKey:akey];
     if (cachedAttr) { return cachedAttr; }
     NSAttributedString *built = LGChatTextBuild(message, mine);
@@ -93,6 +96,9 @@ NSAttributedString *LGChatText(NSDictionary *message, BOOL mine) {
 
 NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     NSString *raw = STR(message[@"content"]);
+    NSString *trMid = STR(message[@"id"]);
+    NSString *trHit = LGTranslateCached(trMid);
+    if (trHit.length && !LGTranslateShowingOrg(trMid)) { raw = trHit; }
     if (!raw.length) { raw = LGPreviewText(message); }
     BOOL longText = LGTextIsLong(raw);
     BOOL expanded = [message[@"_lgExpanded"] boolValue];
@@ -1291,6 +1297,14 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
             [actions addObject:@"修改"];
         }
         if (mine && ![message[@"pending"] boolValue]) { [actions addObject:@"撤回"]; }
+        NSString *trText = STR(message[@"content"]);
+        NSString *trId = STR(message[@"id"]);
+        BOOL plain = (!type.length || [type isEqualToString:@"text"]);
+        if (plain && trText.length && (LGTranslateCached(trId).length || LGTextIsForeign(trText))) {
+            if (!LGTranslateCached(trId).length) { [actions addObject:@"翻译成中文"]; }
+            else if (LGTranslateShowingOrg(trId)) { [actions addObject:@"显示译文"]; }
+            else { [actions addObject:@"显示原文"]; }
+        }
     }
     if (!actions.count) { return; }
 
@@ -1304,7 +1318,10 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         @"删除本条": @"trash",
         @"多选删除": @"checklist",
         @"修改": @"pencil",
-        @"撤回": @"arrow.uturn.backward"
+        @"撤回": @"arrow.uturn.backward",
+        @"翻译成中文": @"character.bubble",
+        @"显示原文": @"text.alignleft",
+        @"显示译文": @"character.book.closed"
     };
     NSMutableArray *menuItems = [NSMutableArray array];
     for (NSString *title in actions) {
@@ -1338,6 +1355,24 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         else if ([title isEqualToString:@"转发"]) { [weakSelf forwardMessage:message]; }
         else if ([title isEqualToString:@"删除本条"]) { [weakSelf hideMessage:message]; }
         else if ([title isEqualToString:@"多选删除"]) { [weakSelf enterMultiSelect]; }
+        else if ([title isEqualToString:@"翻译成中文"]) {
+            NSString *trId = STR(message[@"id"]);
+            LGToast(@"翻译中…");
+            LGTranslateRun(STR(message[@"content"]), ^(NSString *out) {
+                if (!out.length) { LGToast(@"翻译失败，请稍后再试"); return; }
+                LGTranslateStore(trId, out);
+                [weakSelf.table reloadData];
+                LGToast(@"已翻译");
+            });
+        }
+        else if ([title isEqualToString:@"显示原文"]) {
+            LGTranslateSetShowOrg(STR(message[@"id"]), YES);
+            [weakSelf.table reloadData];
+        }
+        else if ([title isEqualToString:@"显示译文"]) {
+            LGTranslateSetShowOrg(STR(message[@"id"]), NO);
+            [weakSelf.table reloadData];
+        }
     }];
 }
 
@@ -3278,6 +3313,12 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     }
     if ([message[@"failed"] boolValue]) { meta = STR(message[@"metatext"]).length ? STR(message[@"metatext"]) : @"发送失败"; }
     if ([message[@"edited"] boolValue]) { meta = [meta stringByAppendingString:@" · 已修改"]; }
+    {
+        NSString *trKeyMeta = STR(message[@"id"]);
+        if (LGTranslateCached(trKeyMeta).length && !LGTranslateShowingOrg(trKeyMeta)) {
+            meta = [meta stringByAppendingString:@" · 已翻译"];
+        }
+    }
     if (mine) {
         if ([message[@"read"] boolValue]) { meta = [meta stringByAppendingString:@" · 已读"]; }
         else if ([message[@"read_count"] integerValue] > 0) {

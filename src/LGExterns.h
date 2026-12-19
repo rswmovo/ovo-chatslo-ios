@@ -16,6 +16,13 @@ NSString *LGContentWithoutTags(NSString *content);;
 NSString *LGMeId(void);;
 NSString *LGTimeText(double ts);;
 NSString *LGCommentAvatarURL(NSString *uid);;
+/* 消息翻译（LGTranslate.m） */
+BOOL LGTextIsForeign(NSString *text);
+NSString *LGTranslateCached(NSString *mid);
+void LGTranslateStore(NSString *mid, NSString *text);
+BOOL LGTranslateShowingOrg(NSString *mid);
+void LGTranslateSetShowOrg(NSString *mid, BOOL org);
+void LGTranslateRun(NSString *text, void (^completion)(NSString *translated));
 void LGToast(NSString *text);;
 void LGAttachKeyboardScroll(UIScrollView *scroll, UIViewController *vc);;
 extern NSInteger LGCoinsValue;
