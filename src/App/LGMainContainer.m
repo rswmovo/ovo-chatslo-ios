@@ -127,7 +127,7 @@
         BOOL reqRow = indexPath.row == 1;
         BOOL newYearRow = indexPath.row == 3;
         NSString *rowIcon = forumRow ? @"text.bubble.fill"
-                          : (reqRow ? @"person.badge.plus" : (newYearRow ? @"sparkles" : @"bell.fill"));
+                          : (reqRow ? @"person.badge.plus" : (newYearRow ? @"calendar" : @"bell.fill"));
         UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(14, 18, 20, 20)];
         icon.image = LGIconImage(rowIcon, 18);
         icon.tintColor = M3Primary();

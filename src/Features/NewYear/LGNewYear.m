@@ -1,5 +1,8 @@
 #import "LGUmbrella.h"
 
+UIView *LGFlipDigitMake(void);
+void LGFlipDigitSetText(UIView *digit, NSString *text);
+
 #pragma mark - 2027 跨年
 
 
@@ -297,7 +300,8 @@
 @end
 
 @implementation LGNewYearViewController {
-    UILabel *_dayLabel, *_hourLabel, *_minLabel, *_secLabel, *_watchLabel, *_titleLabel, *_hintLabel;
+    UIView *_dayLabel, *_hourLabel, *_minLabel, *_secLabel;
+    UILabel *_watchLabel, *_titleLabel, *_hintLabel;
     UIView *_dayBox, *_hourBox, *_minBox, *_secBox;
     NSArray *_capLabels;
     UIButton *_back, *_sendBtn, *_chatBtn;
@@ -440,11 +444,8 @@
     for (UILabel *cap in _capLabels) { cap.hidden = NO; }
 }
 
-- (UILabel *)digitLabel {
-    UILabel *l = LBL(CGRectZero, @"--", 38, UIFontWeightHeavy,
-                     LGConceptUIEnabled() ? [UIColor whiteColor] : [UIColor blackColor]);
-    l.textAlignment = NSTextAlignmentCenter;
-    return l;
+- (UIView *)digitLabel {
+    return LGFlipDigitMake();
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -479,7 +480,7 @@
     for (NSInteger i = 0; i < 4; i++) {
         UIView *box = boxes[i];
         box.frame = CGRectMake(left + i * (boxW + gap), top, boxW, boxH);
-        ((UILabel *)nums[i]).frame = box.bounds;
+        ((UIView *)nums[i]).frame = box.bounds;
         UILabel *cap = _capLabels[i];
         cap.frame = CGRectMake(left + i * (boxW + gap), top + boxH + 6, boxW, 16);
     }
@@ -531,10 +532,10 @@
     NSTimeInterval now = _serverTs > 0 ? (_serverTs + (CACurrentMediaTime() - _serverBase)) : [[NSDate date] timeIntervalSince1970];
     NSInteger left = (NSInteger)MAX(0, _targetTs - now);
     if (_targetTs <= 0) { left = 0; }
-    _dayLabel.text = [NSString stringWithFormat:@"%ld", (long)(left / 86400)];
-    _hourLabel.text = [NSString stringWithFormat:@"%02ld", (long)((left % 86400) / 3600)];
-    _minLabel.text = [NSString stringWithFormat:@"%02ld", (long)((left % 3600) / 60)];
-    _secLabel.text = [NSString stringWithFormat:@"%02ld", (long)(left % 60)];
+    LGFlipDigitSetText(_dayLabel, [NSString stringWithFormat:@"%ld", (long)(left / 86400)]);
+    LGFlipDigitSetText(_hourLabel, [NSString stringWithFormat:@"%02ld", (long)((left % 86400) / 3600)]);
+    LGFlipDigitSetText(_minLabel, [NSString stringWithFormat:@"%02ld", (long)((left % 3600) / 60)]);
+    LGFlipDigitSetText(_secLabel, [NSString stringWithFormat:@"%02ld", (long)(left % 60)]);
 }
 
 - (void)pollMessages {
