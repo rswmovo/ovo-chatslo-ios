@@ -9,4 +9,8 @@
 - (void)pickAvatar;
 - (void)saveTapped;
 - (void)viewDidLoad;
+- (void)renderName:(NSString *)name sign:(NSString *)sign uid:(NSString *)uid;
+- (void)nameEdited;
+- (void)signEdited;
+- (UITextField *)plainField:(CGRect)frame placeholder:(NSString *)placeholder;
 @end
