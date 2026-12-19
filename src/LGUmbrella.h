@@ -37,6 +37,7 @@
 #import "Shared/LGContactCardPickerViewController.h"
 #import "Core/LGChatBackground.h"
 #import "Core/LGWigetBridge.h"
+#import "Features/Settings/LGOpenPlatform.h"
 #import "Features/Chat/LGReadStatusCard.h"
 #import "Core/LGSession.h"
 #import "Core/LGAccountStore.h"

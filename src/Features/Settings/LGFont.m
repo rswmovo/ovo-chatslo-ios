@@ -717,7 +717,7 @@ NSString *LGChatMediaDir(void) {
     UILabel *supportCaption = LBL(CGRectMake(24, 214, w - 48, 18), @"支持", 12, UIFontWeightSemibold, M3Variant());
     [scroll addSubview:supportCaption];
 
-    UIView *supportCard = [[UIView alloc] initWithFrame:CGRectMake(16, 238, w - 32, 176)];
+    UIView *supportCard = [[UIView alloc] initWithFrame:CGRectMake(16, 238, w - 32, 236)];
     supportCard.backgroundColor = M3Container();
     supportCard.layer.cornerRadius = 24;
     supportCard.layer.cornerCurve = kCACornerCurveContinuous;
@@ -740,16 +740,28 @@ NSString *LGChatMediaDir(void) {
     [afdian addTarget:self action:@selector(afdianTapped) forControlEvents:UIControlEventTouchUpInside];
     [supportCard addSubview:afdian];
 
-    UILabel *supportTip = LBL(CGRectMake(18, 132, w - 68, 32), @"官方群用于反馈问题；未安装 QQ 会提示先安装。", 11, UIFontWeightRegular, M3Variant());
+    UIButton *platform = [UIButton buttonWithType:UIButtonTypeCustom];
+    platform.frame = CGRectMake(16, 132, w - 64, 48);
+    platform.backgroundColor = M3High();
+    platform.layer.cornerRadius = 24;
+    [platform setImage:[UIImage systemImageNamed:@"globe"] forState:UIControlStateNormal];
+    [platform setTitle:@" 开放平台" forState:UIControlStateNormal];
+    [platform setTitleColor:M3Primary() forState:UIControlStateNormal];
+    platform.tintColor = M3Primary();
+    platform.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    [platform addTarget:self action:@selector(openPlatformTapped) forControlEvents:UIControlEventTouchUpInside];
+    [supportCard addSubview:platform];
+
+    UILabel *supportTip = LBL(CGRectMake(18, 190, w - 68, 32), @"官方群用于反馈问题；开放平台用内置浏览器打开。", 11, UIFontWeightRegular, M3Variant());
     supportTip.numberOfLines = 2;
     [supportCard addSubview:supportTip];
 
     /* 作者 */
-    UILabel *authorCaption = LBL(CGRectMake(24, 430, w - 48, 18), @"作者", 12, UIFontWeightSemibold, M3Variant());
+    UILabel *authorCaption = LBL(CGRectMake(24, 490, w - 48, 18), @"作者", 12, UIFontWeightSemibold, M3Variant());
     [scroll addSubview:authorCaption];
 
     UIButton *author = [UIButton buttonWithType:UIButtonTypeCustom];
-    author.frame = CGRectMake(16, 454, w - 32, 72);
+    author.frame = CGRectMake(16, 514, w - 32, 72);
     author.backgroundColor = M3Container();
     author.layer.cornerRadius = 22;
     author.layer.cornerCurve = kCACornerCurveContinuous;
@@ -788,12 +800,17 @@ NSString *LGChatMediaDir(void) {
     chev.userInteractionEnabled = NO;
     [author addSubview:chev];
 
-    UILabel *foot = LBL(CGRectMake(24, 542, w - 48, 40), @"纯原生客户端 · 不含网页套壳\n遇到问题先看公告，再来群里说", 11, UIFontWeightRegular, M3Variant());
+    UILabel *foot = LBL(CGRectMake(24, 602, w - 48, 40), @"纯原生客户端 · 不含网页套壳\n遇到问题先看公告，再来群里说", 11, UIFontWeightRegular, M3Variant());
     foot.numberOfLines = 0;
     foot.textAlignment = NSTextAlignmentCenter;
     [scroll addSubview:foot];
 
-    scroll.contentSize = CGSizeMake(w, 600);
+    scroll.contentSize = CGSizeMake(w, 664);
+}
+
+- (void)openPlatformTapped {
+    LGOpenPlatformViewController *page = [[LGOpenPlatformViewController alloc] init];
+    [self.navigationController pushViewController:page animated:YES];
 }
 
 - (void)afdianTapped {

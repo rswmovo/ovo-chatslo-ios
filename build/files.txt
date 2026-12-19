@@ -80,6 +80,7 @@ src/Features/Settings/LGFontKit.m
 src/Features/Settings/LGFont.m
 src/Features/Settings/LGLanguage.m
 src/Features/Settings/LGMultiAccount.m
+src/Features/Settings/LGOpenPlatform.m
 src/Features/Settings/LGPlugins.m
 src/Features/Tools/LGAPICenter.m
 src/Features/Tools/LGAPIRequest.m
