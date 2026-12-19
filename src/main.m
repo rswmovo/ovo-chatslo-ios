@@ -9457,6 +9457,9 @@ static NSString *LGNotifTime(NSDictionary *item) {
 @property (nonatomic, strong) NSTimer *peerTimer;
 @property (nonatomic, assign) NSInteger peerUid;
 @property (nonatomic, copy) NSString *convKey;
+@property (nonatomic, assign) BOOL lgPickingChatBg;
+- (void)lgApplyChatBg;
+- (void)lgChatBgMenu;
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, assign) BOOL multiMode;
 @property (nonatomic, strong) NSMutableSet *multiPicked;
@@ -12716,6 +12719,7 @@ static LGFilePickHelper *gFilePickHelper = nil;
     [self.view addSubview:self.unreadPill];
 
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 100)];
+    header.tag = 9901;
     [self.view addSubview:header];
 
     self.noticeBanner = [[UIView alloc] initWithFrame:CGRectZero];
@@ -12772,6 +12776,8 @@ static LGFilePickHelper *gFilePickHelper = nil;
         if (rk.length) { title = rk; }
     }
     UILabel *nameLabel = LBL(CGRectMake(54, 54, w - 130, 24), title, 17, UIFontWeightSemibold, M3OnSurface());
+    nameLabel.userInteractionEnabled = YES;
+    [nameLabel addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(lgChatBgLongPress:)]];
     [header addSubview:nameLabel];
     NSString *subtitle = @"";
     if ([STR(conv[@"type"]) isEqualToString:@"g"]) {
@@ -12978,6 +12984,105 @@ static LGFilePickHelper *gFilePickHelper = nil;
                                                  name:UIKeyboardWillHideNotification object:nil];
     [self reloadMessages];
     [self syncHistoryFromServer];
+    [self lgApplyChatBg];
+}
+
+#pragma mark - 聊天背景（磨砂）
+
+/* 背景图垫在最底层，顶栏和输入栏压一层半透明，消息本身仍清楚 */
+- (void)lgApplyChatBg {
+    BOOL dark = NO;
+    if (@available(iOS 13.0, *)) {
+        dark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    }
+    UIView *header = [self.view viewWithTag:9901];
+    UIView *composer = [self.view viewWithTag:900];
+    UIImage *bg = self.convKey.length ? [LGChatBackground frostedImageForConversation:self.convKey dark:dark] : nil;
+    UIImageView *layer = (UIImageView *)[self.view viewWithTag:9911];
+
+    if (!bg) {
+        layer.image = nil;
+        layer.hidden = YES;
+        self.view.backgroundColor = M3Surface();
+        header.backgroundColor = [UIColor clearColor];
+        composer.backgroundColor = [UIColor clearColor];
+        return;
+    }
+    if (!layer) {
+        layer = [[UIImageView alloc] initWithFrame:self.view.bounds];
+        layer.tag = 9911;
+        layer.contentMode = UIViewContentModeScaleAspectFill;
+        layer.clipsToBounds = YES;
+        layer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self.view insertSubview:layer atIndex:0];
+    }
+    layer.image = bg;
+    layer.hidden = NO;
+    self.view.backgroundColor = [UIColor clearColor];
+    UIColor *barBg = dark ? [UIColor colorWithWhite:0.07 alpha:0.88] : [UIColor colorWithWhite:1.0 alpha:0.88];
+    header.backgroundColor = barBg;
+    composer.backgroundColor = barBg;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (@available(iOS 13.0, *)) {
+        if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
+            [self lgApplyChatBg];
+        }
+    }
+}
+
+- (void)lgChatBgLongPress:(UILongPressGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateBegan) { [self lgChatBgMenu]; }
+}
+
+- (void)lgChatBgMenu {
+    UIView *host = self.view.window ?: self.view;
+    UIView *header = [self.view viewWithTag:9901];
+    CGRect anchor = CGRectZero;
+    if (header) {
+        anchor = [header convertRect:CGRectMake(54, 52, MIN(220, self.view.bounds.size.width - 140), 28) toView:host];
+    } else {
+        anchor = CGRectMake(host.bounds.size.width / 2 - 60, 120, 120, 28);
+    }
+    BOOL has = [LGChatBackground hasForConversation:self.convKey];
+    NSMutableArray *items = [NSMutableArray array];
+    [items addObject:@{@"title": has ? @"换一张背景" : @"自定义背景", @"icon": @"photo"}];
+    if (has) {
+        [items addObject:@{@"title": @"应用到所有聊天", @"icon": @"square.on.square"}];
+        [items addObject:@{@"title": @"恢复默认背景", @"icon": @"arrow.counterclockwise", @"danger": @YES}];
+    }
+    __weak typeof(self) weakSelf = self;
+    [LGContextMenuView showInView:host anchor:anchor items:items handler:^(NSInteger index) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (index == 0) {
+            [self_ lgPickChatBg];
+        } else if (index == 1) {
+            if ([LGChatBackground saveAsAllForConversation:self_.convKey]) { LGToast(@"已应用到所有聊天"); }
+            [self_ lgApplyChatBg];
+        } else if (index == 2) {
+            [LGChatBackground clearForConversation:self_.convKey];
+            [self_ lgApplyChatBg];
+            LGToast(@"已恢复默认背景");
+        }
+    }];
+}
+
+- (void)lgPickChatBg {
+    self.lgPickingChatBg = YES;
+    if (@available(iOS 14.0, *)) {
+        PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
+        config.selectionLimit = 1;
+        config.filter = [PHPickerFilter imagesFilter];
+        PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+        return;
+    }
+    self.lgPickingChatBg = NO;
+    LGToast(@"系统版本太低，选不了图");
 }
 
 /* 打开会话先向服务器要完整记录，再和本地合并 */
@@ -14236,6 +14341,27 @@ static void LGWarmupSocial(void) {
 }
 
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    if (self.lgPickingChatBg) {
+        self.lgPickingChatBg = NO;
+        [picker dismissViewControllerAnimated:YES completion:nil];
+        PHPickerResult *r = results.firstObject;
+        if (!r) { return; }
+        __weak typeof(self) weakSelf = self;
+        [r.itemProvider loadObjectOfClass:[UIImage class] completionHandler:^(UIImage *img, NSError *err) {
+            if (![img isKindOfClass:[UIImage class]]) { return; }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(self) self_ = weakSelf;
+                if (!self_) { return; }
+                if ([LGChatBackground saveImage:img forConversation:self_.convKey]) {
+                    [self_ lgApplyChatBg];
+                    LGToast(@"磨砂背景已应用");
+                } else {
+                    LGToast(@"背景没存上，再试一次");
+                }
+            });
+        }];
+        return;
+    }
     [picker dismissViewControllerAnimated:YES completion:nil];
     if (!results.count) { return; }
     /* 有的机型会把这个回调打两遍，重复的直接挡掉 */
