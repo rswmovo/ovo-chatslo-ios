@@ -508,6 +508,7 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    [self lgApplyChatBgIfNeeded];
     if (![[NSUserDefaults standardUserDefaults] boolForKey:@"lg.voiceTutorial"]) {
         [self showVoiceTutorial];
     }
@@ -3612,6 +3613,33 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
+
+#pragma mark - 聊天背景（磨砂）
+
+/** 这个会话设了背景就铺在图最底层；table 本来就是透明的，消息照常清楚 */
+- (void)lgApplyChatBgIfNeeded {
+    BOOL dark = NO;
+    if (@available(iOS 13.0, *)) { dark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark); }
+    UIImage *bg = self.convKey.length ? [LGChatBackground frostedImageForConversation:self.convKey dark:dark] : nil;
+    UIImageView *layer = (UIImageView *)[self.view viewWithTag:9911];
+    if (!bg) {
+        layer.image = nil;
+        layer.hidden = YES;
+        self.view.backgroundColor = M3Surface();
+        return;
+    }
+    if (!layer) {
+        layer = [[UIImageView alloc] initWithFrame:self.view.bounds];
+        layer.tag = 9911;
+        layer.contentMode = UIViewContentModeScaleAspectFill;
+        layer.clipsToBounds = YES;
+        layer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self.view insertSubview:layer atIndex:0];
+    }
+    layer.image = bg;
+    layer.hidden = NO;
+    self.view.backgroundColor = [UIColor clearColor];
+}
 
 #pragma mark - 已读回执（头像行）
 
