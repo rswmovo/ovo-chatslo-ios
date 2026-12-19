@@ -97,6 +97,7 @@ NSAttributedString *LGChatText(NSDictionary *message, BOOL mine) {
 NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     NSString *raw = STR(message[@"content"]);
     NSString *trMid = STR(message[@"id"]);
+    if (LGTranslateIsTranslating(trMid)) { return [[NSAttributedString alloc] initWithString:@""]; }
     NSString *trHit = LGTranslateCached(trMid);
     if (trHit.length && !LGTranslateShowingOrg(trMid)) { raw = trHit; }
     if (!raw.length) { raw = LGPreviewText(message); }
@@ -1357,9 +1358,15 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         else if ([title isEqualToString:@"多选删除"]) { [weakSelf enterMultiSelect]; }
         else if ([title isEqualToString:@"翻译成中文"]) {
             NSString *trId = STR(message[@"id"]);
-            LGToast(@"翻译中…");
+            LGTranslateSetTranslating(trId, YES);
+            [weakSelf.table reloadData];
             LGTranslateRun(STR(message[@"content"]), ^(NSString *out) {
-                if (!out.length) { LGToast(@"翻译失败，请稍后再试"); return; }
+                LGTranslateSetTranslating(trId, NO);
+                if (!out.length) {
+                    [weakSelf.table reloadData];
+                    LGToast(@"翻译失败，请稍后再试");
+                    return;
+                }
                 LGTranslateStore(trId, out);
                 [weakSelf.table reloadData];
                 LGToast(@"已翻译");
@@ -2690,7 +2697,8 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
 + (CGFloat)heightForMessageUncached:(NSDictionary *)message width:(CGFloat)width group:(BOOL)group header:(BOOL)header {
     NSString *type = STR(message[@"type"]);
     CGFloat top = header ? 30 : 10;
-    if ([message[@"recalled"] boolValue]) { return 34; }
+    if ([message[@"recalled"] boolValue]) { return header ? 60 : 50; }
+    if (LGTranslateIsTranslating(STR(message[@"id"]))) { return header ? 64 : 54; }
     NSArray *reactions = [message[@"reactions"] isKindOfClass:[NSArray class]] ? message[@"reactions"] : @[];
     CGFloat extra = reactions.count ? 22 : 0;
     NSDictionary *quoteObj0 = LGQuoteDict(message[@"quote"]);
@@ -2809,16 +2817,34 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.metaLabel.text = LGTimeText([message[@"ts"] doubleValue]);
 
     cell.recallLabel.hidden = YES;
+    cell.bubble.alpha = 1.0;
+    cell.bubble.hidden = NO;
     if ([message[@"recalled"] boolValue]) {
-        cell.bubble.hidden = YES;
-        cell.textLabel2.hidden = YES;
+        CGFloat rTop = header ? 30 : 10;
+        CGFloat rW = 120, rH = 36;
+        CGFloat rRightPad = mine ? 56 : 16;
+        CGFloat rX = mine ? (width - rRightPad - rW) : 56;
         cell.mediaView.hidden = YES;
-        cell.nameLabel.hidden = YES;
-        cell.avatarView.hidden = YES;
-        cell.metaLabel.text = @"";
-        cell.recallLabel.hidden = NO;
-        cell.recallLabel.text = mine ? @"你撤回了一条消息" : @"对方撤回了一条消息";
-        cell.recallLabel.frame = CGRectMake(0, 8, width, 20);
+        cell.textLabel2.hidden = NO;
+        UIEdgeInsets pad0 = UIEdgeInsetsZero;
+        (void)pad0;
+        UIFont *itFont = [UIFont italicSystemFontOfSize:13.5];
+        cell.textLabel2.attributedText = [[NSAttributedString alloc] initWithString:@"内容已撤回"
+            attributes:@{NSFontAttributeName: itFont,
+                         NSForegroundColorAttributeName: (mine ? [[UIColor whiteColor] colorWithAlphaComponent:0.8] : M3Variant())}];
+        cell.textLabel2.textAlignment = NSTextAlignmentCenter;
+        cell.bubble.frame = CGRectMake(rX, rTop, rW, rH);
+        cell.bubble.backgroundColor = mine ? M3BubbleMine() : M3BubbleOther();
+        cell.textLabel2.frame = CGRectMake(0, 9, rW, 18);
+        cell.textLabel2.alpha = 1;
+        cell.bubble.alpha = 0.55;
+        cell.metaLabel.text = LGTimeText([message[@"ts"] doubleValue]);
+        cell.metaLabel.textAlignment = mine ? NSTextAlignmentRight : NSTextAlignmentLeft;
+        CGFloat mw = 190;
+        cell.metaLabel.frame = CGRectMake(mine ? (width - 56 - mw) : 56, rTop + rH + 3, mw, 12);
+        cell.onQuoteTap = nil;
+        cell.quoteMessageId = nil;
+        cell.onSwipeQuote = nil;
         return cell;
     }
 
@@ -3303,6 +3329,27 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.textLabel2.hidden = NO;
         cell.textLabel2.attributedText = LGChatText(message, mine);
         cell.textLabel2.frame = CGRectMake(13, 9 + quoteH, bubbleWidth - 26, bubbleHeight - 18);
+        {
+            BOOL busyTr = LGTranslateIsTranslating(STR(message[@"id"]));
+            UIActivityIndicatorView *spin = (UIActivityIndicatorView *)[cell.contentView viewWithTag:8811];
+            if (busyTr) {
+                if (!spin) {
+                    spin = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+                    spin.tag = 8811;
+                    spin.hidesWhenStopped = YES;
+                    [cell.contentView addSubview:spin];
+                }
+                spin.color = mine ? [UIColor whiteColor] : M3Primary();
+                spin.center = CGPointMake(CGRectGetMidX(cell.bubble.frame), CGRectGetMidY(cell.bubble.frame));
+                spin.hidden = NO;
+                [spin startAnimating];
+                cell.textLabel2.hidden = YES;
+                [cell.contentView bringSubviewToFront:spin];
+            } else if (spin) {
+                [spin stopAnimating];
+                spin.hidden = YES;
+            }
+        }
     }
 
     NSString *meta = LGTimeText([message[@"ts"] doubleValue]);

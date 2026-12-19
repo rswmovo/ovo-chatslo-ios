@@ -31,7 +31,8 @@ FRAMEWORKS="-framework UIKit -framework Foundation -framework CoreGraphics -fram
 -framework AVFoundation -framework AudioToolbox -framework Photos -framework PhotosUI \
 -framework CoreImage -framework Security -framework CoreText -framework ImageIO -framework CoreMedia \
 -framework MobileCoreServices -framework UniformTypeIdentifiers -framework WebKit \
--framework LocalAuthentication -framework Speech -framework UserNotifications"
+-framework LocalAuthentication -framework Speech -framework UserNotifications \
+-framework SystemConfiguration"
 
 $LD -arch arm64 -platform_version ios 14.0 14.0 -o "$APP/LiquidGlass" $OBJ/*.o \
   -F "$SDK/System/Library/Frameworks" $FRAMEWORKS \

@@ -21,6 +21,8 @@ BOOL LGTextIsForeign(NSString *text);
 NSString *LGTranslateCached(NSString *mid);
 void LGTranslateStore(NSString *mid, NSString *text);
 BOOL LGTranslateShowingOrg(NSString *mid);
+BOOL LGTranslateIsTranslating(NSString *mid);
+void LGTranslateSetTranslating(NSString *mid, BOOL busy);
 void LGTranslateSetShowOrg(NSString *mid, BOOL org);
 void LGTranslateRun(NSString *text, void (^completion)(NSString *translated));
 void LGToast(NSString *text);;

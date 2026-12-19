@@ -11,6 +11,22 @@ static NSMutableDictionary<NSString *, NSString *> *LGTrCache(void) {
   return cache;
 }
 
+static NSMutableSet<NSString *> *LGTrBusy(void) {
+  static NSMutableSet *set = nil;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ set = [NSMutableSet set]; });
+  return set;
+}
+
+BOOL LGTranslateIsTranslating(NSString *mid) {
+  return mid.length && [LGTrBusy() containsObject:mid];
+}
+
+void LGTranslateSetTranslating(NSString *mid, BOOL busy) {
+  if (!mid.length) { return; }
+  if (busy) { [LGTrBusy() addObject:mid]; } else { [LGTrBusy() removeObject:mid]; }
+}
+
 static NSMutableSet<NSString *> *LGTrShowOrg(void) {
   static NSMutableSet *set = nil;
   static dispatch_once_t once;
@@ -105,8 +121,15 @@ void LGTranslateRun(NSString *text, void (^completion)(NSString *translated)) {
     /* 第一路不通时换在线备用接口 */
     NSString *brief = src.length > 500 ? [src substringToIndex:500] : src;
     NSString *q2 = [brief stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: @"";
+    /* 这个接口不认 auto，按内容给明确的源语言 */
+    BOOL ja = NO;
+    for (NSUInteger i = 0; i < brief.length; i++) {
+      unichar c = [brief characterAtIndex:i];
+      if (c >= 0x3040 && c <= 0x30FF) { ja = YES; break; }
+    }
+    NSString *pair = ja ? @"ja|zh-CN" : @"en|zh-CN";
     NSString *backup = [NSString stringWithFormat:
-      @"https://api.mymemory.translated.net/get?q=%@&langpair=auto|zh-CN", q2];
+      @"https://api.mymemory.translated.net/get?q=%@&langpair=%@", q2, pair];
     LGTranslateFetch(backup, ^(NSString *body2) {
       NSString *text2 = nil;
       if (body2.length) {

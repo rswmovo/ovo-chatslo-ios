@@ -1,4 +1,5 @@
 #import "LGUmbrella.h"
+#import <SystemConfiguration/SystemConfiguration.h>
 
 #pragma mark - 自动更新（GitHub Release）
 
@@ -37,6 +38,82 @@ NSString *LGCheckDownloadedPackage(NSString *path, int64_t expectedBytes) {
     }
     return nil;
 }
+
+/** 当前是不是在移动数据上（没连 Wi-Fi） */
+BOOL LGOnCellularNetwork(void) {
+    SCNetworkReachabilityRef ref = SCNetworkReachabilityCreateWithName(NULL, "www.apple.com");
+    if (!ref) { return NO; }
+    SCNetworkReachabilityFlags flags = 0;
+    BOOL cell = NO;
+    if (SCNetworkReachabilityGetFlags(ref, &flags)) {
+        cell = (flags & kSCNetworkReachabilityFlagsIsWWAN) != 0;
+    }
+    CFRelease(ref);
+    return cell;
+}
+
+#pragma mark - 炫彩进度条
+
+@interface LGRainbowProgress : UIView
+@property (nonatomic, assign) CGFloat progress;
+@end
+
+@implementation LGRainbowProgress {
+    CAGradientLayer *_grad;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [M3High() colorWithAlphaComponent:0.7];
+        self.layer.cornerRadius = frame.size.height / 2;
+        self.clipsToBounds = YES;
+        _grad = [CAGradientLayer layer];
+        _grad.frame = CGRectMake(0, 0, 0, frame.size.height);
+        _grad.startPoint = CGPointMake(0, 0.5);
+        _grad.endPoint = CGPointMake(1, 0.5);
+        _grad.colors = @[
+            (id)[UIColor colorWithRed:1.00 green:0.37 blue:0.43 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:1.00 green:0.76 blue:0.44 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:1.00 green:0.94 blue:0.48 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:0.42 green:0.91 blue:0.65 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:0.31 green:0.76 blue:0.97 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:0.61 green:0.48 blue:1.00 alpha:1].CGColor
+        ];
+        _grad.cornerRadius = frame.size.height / 2;
+        _grad.hidden = YES;
+        [self.layer addSublayer:_grad];
+
+        CABasicAnimation *flow = [CABasicAnimation animationWithKeyPath:@"startPoint"];
+        flow.fromValue = [NSValue valueWithCGPoint:CGPointMake(0, 0.5)];
+        flow.toValue = [NSValue valueWithCGPoint:CGPointMake(0.6, 0.5)];
+        flow.duration = 1.6;
+        flow.autoreverses = YES;
+        flow.repeatCount = HUGE_VALF;
+        [_grad addAnimation:flow forKey:@"flow"];
+        CABasicAnimation *flow2 = [CABasicAnimation animationWithKeyPath:@"endPoint"];
+        flow2.fromValue = [NSValue valueWithCGPoint:CGPointMake(0.6, 0.5)];
+        flow2.toValue = [NSValue valueWithCGPoint:CGPointMake(1, 0.5)];
+        flow2.duration = 1.6;
+        flow2.autoreverses = YES;
+        flow2.repeatCount = HUGE_VALF;
+        [_grad addAnimation:flow2 forKey:@"flow2"];
+    }
+    return self;
+}
+
+- (void)setProgress:(CGFloat)progress {
+    _progress = MAX(0, MIN(1, progress));
+    CGRect r = self.bounds;
+    CGFloat w = MAX(r.size.height, r.size.width * _progress);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _grad.frame = CGRectMake(0, 0, w, r.size.height);
+    [CATransaction commit];
+    _grad.hidden = (_progress <= 0.001);
+}
+
+@end
 
 UIViewController *LGUpdateTopController(void) {
     UIWindow *window = nil;
@@ -125,19 +202,33 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
     card.center = overlay.center;
     [overlay addSubview:card];
 
-    [card addSubview:LBL(CGRectMake(20, 20, width - 40, 24),
-                         [NSString stringWithFormat:@"正在下载 %@", title.length ? title : @"新版本"],
-                         15, UIFontWeightSemibold, M3OnSurface())];
-    UIProgressView *bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
-    bar.frame = CGRectMake(20, 62, width - 40, 6);
-    bar.progressTintColor = M3Primary();
-    bar.trackTintColor = M3High();
-    bar.layer.cornerRadius = 3;
-    bar.clipsToBounds = YES;
-    [card addSubview:bar];
-    self.bar = bar;
+    /* 走移动数据时换彩虹条并开超音速 */
+    BOOL onCellular = LGOnCellularNetwork();
+    self.turbo = onCellular;
+    NSString *headTitle = onCellular
+        ? [NSString stringWithFormat:@"超音速下载 %@", title.length ? title : @"新版本"]
+        : [NSString stringWithFormat:@"正在下载 %@", title.length ? title : @"新版本"];
+    [card addSubview:LBL(CGRectMake(20, 20, width - 40, 24), headTitle, 15, UIFontWeightSemibold, M3OnSurface())];
 
-    UILabel *pct = LBL(CGRectMake(20, 76, width - 40, 18), @"0%", 11, UIFontWeightRegular, M3Variant());
+    if (onCellular) {
+        LGRainbowProgress *rainbow = [[LGRainbowProgress alloc] initWithFrame:CGRectMake(20, 60, width - 40, 10)];
+        [card addSubview:rainbow];
+        self.rainbow = rainbow;
+        self.bar = nil;
+    } else {
+        UIProgressView *bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+        bar.frame = CGRectMake(20, 62, width - 40, 6);
+        bar.progressTintColor = M3Primary();
+        bar.trackTintColor = M3High();
+        bar.layer.cornerRadius = 3;
+        bar.clipsToBounds = YES;
+        [card addSubview:bar];
+        self.bar = bar;
+    }
+
+    UILabel *pct = LBL(CGRectMake(20, 76, width - 40, 18),
+                       onCellular ? @"超音速模式 · 移动数据加速中" : @"0%",
+                       11, UIFontWeightRegular, onCellular ? M3Primary() : M3Variant());
     [card addSubview:pct];
     self.progressLabel = pct;
 
@@ -155,8 +246,15 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
     NSURLSessionConfiguration *config = [NSURLSessionConfiguration defaultSessionConfiguration];
     config.timeoutIntervalForRequest = 60;
     self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:[NSOperationQueue mainQueue]];
-    self.task = [self.session downloadTaskWithURL:[NSURL URLWithString:urlString]];
-    self.expectedBytes = 0;
+    if (onCellular) {
+        self.expectedBytes = 0;
+        self.chunkDone = 0;
+        self.chunkTotal = 0;
+        [self beginTurboProbe:urlString];
+    } else {
+        self.task = [self.session downloadTaskWithURL:[NSURL URLWithString:urlString]];
+        self.expectedBytes = 0;
+    }
     /* 切到别的 App 签名时，别让系统把下载挂起，半截文件就是这里来的 */
     self.bgTask = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
         if (self.bgTask != 0 && self.bgTask != UIBackgroundTaskInvalid) {
@@ -164,7 +262,68 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
             self.bgTask = UIBackgroundTaskInvalid;
         }
     }];
-    [self.task resume];
+    if (!onCellular) { [self.task resume]; }
+}
+
+#pragma mark - 超音速分段
+
+- (void)beginTurboProbe:(NSString *)urlString {
+    self.chunkTasks = [NSMutableArray array];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
+    [req setTimeoutInterval:20];
+    [req setValue:@"bytes=0-1" forHTTPHeaderField:@"Range"];
+    __weak typeof(self) weakSelf = self;
+    [[self.session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self2 = weakSelf;
+            if (!self2) { return; }
+            NSHTTPURLResponse *http = [resp isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *)resp : nil;
+            NSString *cr = http ? STR([http allHeaderFields][@"Content-Range"]) : @"";
+            long long total = 0;
+            NSRange slash = [cr rangeOfString:@"/" options:NSBackwardsSearch];
+            if (slash.location != NSNotFound) {
+                total = [[cr substringFromIndex:slash.location + 1] longLongValue];
+            }
+            if (total <= 0 || http.statusCode != 206) {
+                /* 不支持分段就退回单任务，别卡住用户 */
+                LGToast(@"已切回普通下载");
+                self2.progressLabel.text = @"0%";
+                self2.task = [self2.session downloadTaskWithURL:[NSURL URLWithString:urlString]];
+                [self2.task resume];
+                return;
+            }
+            [self2 startTurboSegments:urlString total:total];
+        });
+    }] resume];
+}
+
+- (void)startTurboSegments:(NSString *)urlString total:(long long)total {
+    self.chunkTotal = total;
+    self.chunkDone = 0;
+    NSString *dest = [NSTemporaryDirectory() stringByAppendingPathComponent:self.fileName];
+    [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+    [[NSFileManager defaultManager] createFileAtPath:dest contents:nil attributes:nil];
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:dest];
+    [fh truncateFileAtOffset:(unsigned long long)total];
+    [fh closeFile];
+    self.turboPath = dest;
+
+    NSInteger segs = 6;
+    long long each = (total + segs - 1) / segs;
+    self.chunksLeft = 0;
+    for (NSInteger i = 0; i < segs; i++) {
+        long long start = i * each;
+        long long end = MIN(total - 1, start + each - 1);
+        if (start > end) { break; }
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
+        [req setTimeoutInterval:60];
+        [req setValue:[NSString stringWithFormat:@"bytes=%lld-%lld", start, end] forHTTPHeaderField:@"Range"];
+        NSURLSessionDownloadTask *t = [self.session downloadTaskWithRequest:req];
+        t.taskDescription = [NSString stringWithFormat:@"%lld", start];
+        [self.chunkTasks addObject:t];
+        self.chunksLeft += 1;
+        [t resume];
+    }
 }
 
 - (void)cancel {
@@ -175,6 +334,9 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
 - (void)dismissUI {
     [self.overlay removeFromSuperview];
     self.overlay = nil;
+    for (NSURLSessionDownloadTask *t in self.chunkTasks) { [t cancel]; }
+    self.chunkTasks = nil;
+    self.turbo = NO;
     self.session = nil;
     self.task = nil;
     if (self.bgTask != 0 && self.bgTask != UIBackgroundTaskInvalid) {
@@ -186,6 +348,13 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
       didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten
 totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
+    if (self.turbo) {
+        self.chunkDone += bytesWritten;
+        CGFloat p = self.chunkTotal > 0 ? MIN(1.0, (CGFloat)self.chunkDone / (CGFloat)self.chunkTotal) : 0;
+        [(LGRainbowProgress *)self.rainbow setProgress:p];
+        self.progressLabel.text = [NSString stringWithFormat:@"超音速 %.0f%%  ·  %.1f MB", p * 100, self.chunkDone / 1048576.0];
+        return;
+    }
     self.expectedBytes = totalBytesExpectedToWrite;
     if (totalBytesExpectedToWrite <= 0) { return; }
     CGFloat p = (CGFloat)totalBytesWritten / (CGFloat)totalBytesExpectedToWrite;
@@ -195,6 +364,31 @@ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
 didFinishDownloadingToURL:(NSURL *)location {
+    if (self.turbo) {
+        long long start = [downloadTask.taskDescription longLongValue];
+        NSData *data = [NSData dataWithContentsOfURL:location];
+        if (data.length == 0) { return; }
+        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:self.turboPath];
+        if (fh) {
+            [fh seekToFileOffset:(unsigned long long)start];
+            [fh writeData:data];
+            [fh closeFile];
+        }
+        self.chunksLeft -= 1;
+        if (self.chunksLeft <= 0) {
+            [(LGRainbowProgress *)self.rainbow setProgress:1.0];
+            NSString *why = LGCheckDownloadedPackage(self.turboPath, self.chunkTotal);
+            if (why.length) {
+                [[NSFileManager defaultManager] removeItemAtPath:self.turboPath error:nil];
+                [self dismissUI];
+                LGToast([NSString stringWithFormat:@"下载不完整：%@", why]);
+                return;
+            }
+            self.savedURL = [NSURL fileURLWithPath:self.turboPath];
+            [self finish];
+        }
+        return;
+    }
     NSString *dest = [NSTemporaryDirectory() stringByAppendingPathComponent:self.fileName];
     [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
     NSError *err = nil;
@@ -233,6 +427,9 @@ didFinishDownloadingToURL:(NSURL *)location {
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (error) {
+        if (self.turbo) {
+            for (NSURLSessionDownloadTask *t in self.chunkTasks) { [t cancel]; }
+        }
         [self dismissUI];
         if (error.code != NSURLErrorCancelled) { LGToast(@"下载失败，请检查网络"); }
     }

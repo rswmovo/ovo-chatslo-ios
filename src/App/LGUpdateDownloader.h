@@ -14,4 +14,12 @@
 @property (nonatomic, assign) NSUInteger retryCount;
 @property (nonatomic, copy) NSString *retryURLString;
 @property (nonatomic, assign) UIBackgroundTaskIdentifier bgTask;
+/* 移动数据下的超音速下载 */
+@property (nonatomic, assign) BOOL turbo;
+@property (nonatomic, strong) UIView *rainbow;
+@property (nonatomic, strong) NSMutableArray *chunkTasks;
+@property (nonatomic, assign) long long chunkTotal;
+@property (nonatomic, assign) long long chunkDone;
+@property (nonatomic, assign) NSInteger chunksLeft;
+@property (nonatomic, copy) NSString *turboPath;
 @end
