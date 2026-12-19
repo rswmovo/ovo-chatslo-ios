@@ -77,6 +77,29 @@ static NSMutableDictionary *LGChatBgCache = nil;
     return YES;
 }
 
++ (BOOL)saveImageAsAll:(UIImage *)image {
+    if (!image) return NO;
+    CGFloat maxW = 1440;
+    UIImage *use = image;
+    if (image.size.width > maxW) {
+        CGFloat scale = maxW / image.size.width;
+        CGSize size = CGSizeMake(maxW, MAX(1, image.size.height * scale));
+        UIGraphicsBeginImageContextWithOptions(size, YES, 1);
+        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+        use = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+    }
+    NSData *data = UIImageJPEGRepresentation(use, 0.9);
+    if (!data) return NO;
+    NSString *path = [[self dir] stringByAppendingPathComponent:@"all.jpg"];
+    if (![data writeToFile:path atomically:YES]) return NO;
+    NSMutableDictionary *m = [self map];
+    m[kLGChatBgAll] = path;
+    [self setMap:m];
+    [LGChatBgCache removeAllObjects];
+    return YES;
+}
+
 + (BOOL)saveAsAllForConversation:(NSString *)convKey {
     NSString *key = [self keyForConversation:convKey];
     NSDictionary *map = [self map];

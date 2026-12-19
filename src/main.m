@@ -12701,10 +12701,19 @@ static LGFilePickHelper *gFilePickHelper = nil;
 }
 
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    /* 从聊天设置里换了背景，回来自动重画 */
+    [self lgApplyChatBg];
+}
+
+- (void)lgBgChangedNote:(NSNotification *)note { [self lgApplyChatBg]; }
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(fileGoneNote:) name:@"LGFileGone" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(lgBgChangedNote:) name:@"LGChatBgChanged" object:nil];
     CGFloat w = self.view.bounds.size.width;
 
     /* 未读胶囊：自己不在时有新消息或被 @，点一下跳到第一条未读 */

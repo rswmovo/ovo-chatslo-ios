@@ -12,6 +12,9 @@
 /** 存一张图给这个会话，失败返回 NO */
 + (BOOL)saveImage:(UIImage *)image forConversation:(NSString *)convKey;
 
+/** 直接存一张图作为"所有聊天通用"背景 */
++ (BOOL)saveImageAsAll:(UIImage *)image;
+
 /** 把当前会话的背景复制成"所有聊天通用" */
 + (BOOL)saveAsAllForConversation:(NSString *)convKey;
 

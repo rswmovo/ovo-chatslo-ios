@@ -170,7 +170,14 @@
 
 @end
 
+@interface ChatSettingsViewController () <PHPickerViewControllerDelegate>
+@property (nonatomic, assign) BOOL lgPickingBg;
+@end
+
 @implementation ChatSettingsViewController
+
+/* 聊天背景这一行在列表里的位置：群 3，单聊 4 */
+- (NSInteger)bgRow { return self.isGroup ? 3 : 4; }
 
 - (instancetype)initWithKey:(NSString *)key {
     self = [super init];
@@ -204,7 +211,7 @@
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.isGroup ? 4 : 7; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.isGroup ? 5 : 8; }
 
 - (NSInteger)peerUid { return self.isGroup ? 0 : [[self.convKey substringFromIndex:2] integerValue]; }
 
@@ -218,19 +225,25 @@
     }
     cell.accessoryView = nil;
     cell.accessoryType = UITableViewCellAccessoryNone;
-    NSArray *titles = self.isGroup ? @[@"群资料", @"消息免打扰", @"置顶会话", @"清除全部聊天记录"]
-                                   : @[@"设置备注", @"查看对方资料", @"消息免打扰", @"置顶会话", @"拉入黑名单", @"删除好友", @"清除全部聊天记录"];
+    NSArray *titles = self.isGroup ? @[@"群资料", @"消息免打扰", @"置顶会话", @"聊天背景", @"清除全部聊天记录"]
+                                   : @[@"设置备注", @"查看对方资料", @"消息免打扰", @"置顶会话", @"聊天背景", @"拉入黑名单", @"删除好友", @"清除全部聊天记录"];
     NSInteger index = indexPath.row;
     cell.textLabel.text = titles[index];
+    /* 复用回来的 cell 可能还带着上一行的红字，先归位 */
+    cell.textLabel.textColor = M3OnSurface();
     cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    if (index == [self bgRow]) {
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return cell;
+    }
     if (self.isGroup && index == 0) { cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator; return cell; }
     if (index == (NSInteger)titles.count - 1) {
         cell.textLabel.textColor = [UIColor colorWithRed:0.85 green:0.20 blue:0.25 alpha:1.0];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return cell;
     }
-    if (!self.isGroup && (index <= 1 || index == 4 || index == 5)) {
-        cell.textLabel.textColor = index >= 4 ? [UIColor colorWithRed:0.85 green:0.20 blue:0.25 alpha:1.0] : M3OnSurface();
+    if (!self.isGroup && (index <= 1 || index == 5 || index == 6)) {
+        cell.textLabel.textColor = index >= 5 ? [UIColor colorWithRed:0.85 green:0.20 blue:0.25 alpha:1.0] : M3OnSurface();
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return cell;
     }
@@ -252,6 +265,72 @@
     NSDictionary *body = @{@"mute": self.muteList ?: @[], @"pinned": self.pinList ?: @[]};
     [LGAPI post:@"/settings" body:body completion:^(NSDictionary *json, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{ if (error) { LGToast(@"保存失败"); } });
+    }];
+}
+
+#pragma mark - 聊天背景
+
+- (void)chatBgTapped {
+    UIView *host = self.view.window ?: self.view;
+    UITableViewCell *cell = [self.table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:[self bgRow] inSection:0]];
+    CGRect anchor = cell ? [cell convertRect:cell.bounds toView:host] : CGRectMake(20, 160, host.bounds.size.width - 40, 44);
+    BOOL has = [LGChatBackground hasForConversation:self.convKey];
+    NSMutableArray *items = [NSMutableArray array];
+    [items addObject:@{@"title": has ? @"换一张背景" : @"从相册选一张", @"icon": @"photo"}];
+    if (has) {
+        [items addObject:@{@"title": @"应用到所有聊天", @"icon": @"square.on.square"}];
+        [items addObject:@{@"title": @"恢复默认背景", @"icon": @"arrow.counterclockwise", @"danger": @YES}];
+    }
+    __weak typeof(self) weakSelf = self;
+    [LGContextMenuView showInView:host anchor:anchor items:items handler:^(NSInteger index) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (index == 0) {
+            [self_ pickChatBg];
+        } else if (index == 1) {
+            LGToast([LGChatBackground saveAsAllForConversation:self_.convKey] ? @"已应用到所有聊天" : @"先给这个会话设一张");
+        } else if (index == 2) {
+            [LGChatBackground clearForConversation:self_.convKey];
+            LGToast(@"已恢复默认背景");
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatBgChanged" object:nil];
+        }
+    }];
+}
+
+- (void)pickChatBg {
+    self.lgPickingBg = YES;
+    if (@available(iOS 14.0, *)) {
+        PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
+        config.selectionLimit = 1;
+        config.filter = [PHPickerFilter imagesFilter];
+        PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+        return;
+    }
+    self.lgPickingBg = NO;
+    LGToast(@"系统版本太低，选不了图");
+}
+
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    if (!self.lgPickingBg) { return; }
+    self.lgPickingBg = NO;
+    PHPickerResult *r = results.firstObject;
+    if (!r) { return; }
+    __weak typeof(self) weakSelf = self;
+    [r.itemProvider loadObjectOfClass:[UIImage class] completionHandler:^(UIImage *img, NSError *err) {
+        if (![img isKindOfClass:[UIImage class]]) { return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self_ = weakSelf;
+            if (!self_) { return; }
+            if ([LGChatBackground saveImage:img forConversation:self_.convKey]) {
+                LGToast(@"磨砂背景已应用");
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatBgChanged" object:nil];
+            } else {
+                LGToast(@"背景没存上，再试一次");
+            }
+        });
     }];
 }
 
@@ -299,6 +378,8 @@
             GroupInfoViewController *page = [[GroupInfoViewController alloc] initWithGid:self.gid];
             [self.navigationController pushViewController:page animated:YES];
         } else if (indexPath.row == 3) {
+            [self chatBgTapped];
+        } else if (indexPath.row == 4) {
             [self clearHistory];
         }
         return;
@@ -318,8 +399,9 @@
         [self.navigationController pushViewController:page animated:YES];
         return;
     }
-    if (indexPath.row == 6) { [self clearHistory]; return; }
-    if (indexPath.row == 4) {
+    if (indexPath.row == 4) { [self chatBgTapped]; return; }
+    if (indexPath.row == 7) { [self clearHistory]; return; }
+    if (indexPath.row == 5) {
         __weak typeof(self) weakSelf = self;
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"拉入黑名单"
                                                                        message:@"拉黑后对方无法再给你发消息，可在「黑名单」里解除。"
@@ -336,7 +418,7 @@
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
-    if (indexPath.row == 5) {
+    if (indexPath.row == 6) {
         __weak typeof(self) weakSelf = self;
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除好友"
                                                                        message:@"删除后聊天记录会保留，对方将从好友列表移除。"
