@@ -1,0 +1,57 @@
+name: OVO
+options:
+  bundleIdPrefix: com.ovo
+  deploymentTarget:
+    iOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    CLANG_ENABLE_OBJC_ARC: YES
+    CLANG_WARN_DOCUMENTATION_COMMENTS: NO
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "14.0"
+    ENABLE_BITCODE: NO
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  OVO:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../src
+        includes:
+          - "**/*.m"
+          - "**/*.h"
+      - path: ../Payload/LiquidGlass.app
+        includes:
+          - "*.png"
+          - "*.otf"
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ovo.chatslo
+        PRODUCT_NAME: LiquidGlass
+        INFOPLIST_FILE: ../Payload/LiquidGlass.app/Info.plist
+        CODE_SIGN_ENTITLEMENTS: OVO.entitlements
+        OTHER_LDFLAGS: "$(inherited) -ObjC -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore -framework AVFoundation -framework AudioToolbox -framework Photos -framework PhotosUI -framework CoreImage -framework Security -framework CoreText -framework ImageIO -framework CoreMedia -framework MobileCoreServices -framework UniformTypeIdentifiers -framework WebKit -framework LocalAuthentication -framework Speech -framework UserNotifications -framework SystemConfiguration -framework WidgetKit"
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    dependencies:
+      - target: OVOWidgetExt
+        embed: true
+
+  OVOWidgetExt:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: OVOWidget
+        includes:
+          - "*.swift"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ovo.chatslo.widget
+        PRODUCT_NAME: OVOWidgetExt
+        INFOPLIST_FILE: OVOWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: OVOWidget.entitlements
+        OTHER_LDFLAGS: "$(inherited) -framework SwiftUI -framework WidgetKit"
+        SWIFT_VERSION: "5.0"

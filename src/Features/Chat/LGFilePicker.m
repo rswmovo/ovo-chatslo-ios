@@ -3751,11 +3751,14 @@ static NSArray *LGReadByList(NSDictionary *m) {
     if (show > 0) { cx -= overlap; cx += sz; }
 
     NSString *caption = @"";
-    if (uids.count > 0 && [self lgAllReadInGroup:message count:(NSInteger)uids.count]) { caption = @"全部已读"; }
-    else if (uids.count == 0 && !group) { caption = @"已读"; }
-    else if (uids.count == 0 && group) {
+    /* 头像重叠一排，后面统一跟「· 已读」，一看就知道这排头像是已读标记 */
+    if (uids.count > 0) {
+        caption = [self lgAllReadInGroup:message count:(NSInteger)uids.count] ? @"· 全部已读" : @"· 已读";
+    } else if (!group) {
+        caption = @"· 已读";
+    } else {
         NSInteger rc = [message[@"read_count"] integerValue];
-        if (rc > 0) { caption = [NSString stringWithFormat:@"%ld人已读", (long)rc]; }
+        if (rc > 0) { caption = @"· 已读"; }
     }
 
     CGFloat capW = 0;
