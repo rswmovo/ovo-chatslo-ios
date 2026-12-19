@@ -1,5 +1,12 @@
 #import "LGUmbrella.h"
 
+/* 取同一色相的深色，做渐变卡的下半段 */
+static UIColor *LGDeepen(UIColor *color, CGFloat k) {
+    CGFloat r = 0.4, g = 0.28, b = 0.75, a = 1;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) { return color; }
+    return [UIColor colorWithRed:r * k green:g * k blue:b * k alpha:a];
+}
+
 #pragma mark - 我的
 
 
@@ -347,45 +354,113 @@
     [self.view addSubview:self.checkinButton];
     [self refreshCheckinState];
 
-    self.avatarView = [[UIImageView alloc] initWithFrame:CGRectMake((self.view.bounds.size.width - 84) / 2, 112, 84, 84)];
-    self.avatarView.backgroundColor = M3PrimaryContainer();
-    self.avatarView.layer.cornerRadius = 36;
-    self.avatarView.layer.cornerCurve = kCACornerCurveContinuous;
+    /* ── 渐变个人卡：头像 + 名字 + 签名 + UID ── */
+    CGFloat mw = self.view.bounds.size.width;
+    CGFloat cardW = mw - 32;
+    UIView *hero = [[UIView alloc] initWithFrame:CGRectMake(16, 104, cardW, 146)];
+    hero.layer.cornerRadius = 24;
+    hero.layer.cornerCurve = kCACornerCurveContinuous;
+    hero.clipsToBounds = YES;
+    [self.view addSubview:hero];
+    hero.userInteractionEnabled = YES;
+    [hero addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(profileEditTapped)]];
+
+    CAGradientLayer *heroGrad = [CAGradientLayer layer];
+    heroGrad.frame = hero.bounds;
+    heroGrad.colors = @[(id)M3Primary().CGColor, (id)LGDeepen(M3Primary(), 0.62).CGColor];
+    heroGrad.startPoint = CGPointMake(0, 0);
+    heroGrad.endPoint = CGPointMake(1, 1);
+    heroGrad.cornerRadius = 24;
+    [hero.layer insertSublayer:heroGrad atIndex:0];
+
+    self.avatarView = [[UIImageView alloc] initWithFrame:CGRectMake(16, 22, 64, 64)];
+    self.avatarView.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.30];
+    self.avatarView.layer.cornerRadius = 32;
+    self.avatarView.layer.borderWidth = 2;
+    self.avatarView.layer.borderColor = [UIColor whiteColor].CGColor;
     self.avatarView.clipsToBounds = YES;
     self.avatarView.contentMode = UIViewContentModeScaleAspectFill;
-    [self.view addSubview:self.avatarView];
+    [hero addSubview:self.avatarView];
 
     NSDictionary *user = [LGSession user];
     NSString *name = STR(user[@"name"]);
     if (LGIsGuest()) { name = @"游客"; }
     else if (!name.length) { name = @"我"; }
     UILabel *initial = LBL(self.avatarView.bounds, name.length ? [name substringToIndex:1] : @"?",
-                           32, UIFontWeightBold, M3Primary());
+                           26, UIFontWeightBold, [UIColor whiteColor]);
     initial.textAlignment = NSTextAlignmentCenter;
     initial.tag = 700;
     [self.avatarView addSubview:initial];
 
-    CGFloat mw = self.view.bounds.size.width;
-    self.nameLabel = LBL(CGRectMake(24, 208, mw - 48, 28), name, 20, UIFontWeightSemibold, M3OnSurface());
-    self.nameLabel.textAlignment = NSTextAlignmentCenter;
-    [self.view addSubview:self.nameLabel];
+    self.nameLabel = LBL(CGRectMake(92, 24, cardW - 130, 26), name, 20, UIFontWeightBold, [UIColor whiteColor]);
+    [hero addSubview:self.nameLabel];
 
-    /* 简介：居中一行，没有就写「这个人很安静」 */
-    self.signLabel = LBL(CGRectMake(24, 238, mw - 48, 20), @"", 12, UIFontWeightRegular, M3Variant());
-    self.signLabel.textAlignment = NSTextAlignmentCenter;
-    self.signLabel.numberOfLines = 2;
-    [self.view addSubview:self.signLabel];
+    /* 简介：一行，没有就写「这个人很安静」 */
+    self.signLabel = LBL(CGRectMake(92, 52, cardW - 130, 18), @"这个人很安静", 11.5, UIFontWeightRegular,
+                         [[UIColor whiteColor] colorWithAlphaComponent:0.82]);
+    self.signLabel.numberOfLines = 1;
+    [hero addSubview:self.signLabel];
 
-    self.idLabel = LBL(CGRectMake(24, 262, mw - 48, 18),
-                       [NSString stringWithFormat:@"UID %@", STR(user[@"id"])], 11.5, UIFontWeightRegular,
-                       [M3Variant() colorWithAlphaComponent:0.85]);
+    UIView *uidChip = [[UIView alloc] initWithFrame:CGRectMake(92, 78, 78, 21)];
+    uidChip.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.22];
+    uidChip.layer.cornerRadius = 10.5;
+    [hero addSubview:uidChip];
+    self.idLabel = LBL(CGRectMake(0, 0, 78, 21),
+                       [NSString stringWithFormat:@"UID %@", STR(user[@"id"])], 10.5, UIFontWeightSemibold,
+                       [UIColor whiteColor]);
     self.idLabel.textAlignment = NSTextAlignmentCenter;
-    [self.view addSubview:self.idLabel];
+    [uidChip addSubview:self.idLabel];
 
-    self.coinBar = [[LGCoinBar alloc] initWithFrame:CGRectMake((mw - 196) / 2, 286, 196, 30)];
+    if ([LGMeId() integerValue] == 1) {
+        UIView *tag = [[UIView alloc] initWithFrame:CGRectMake(176, 78, 52, 21)];
+        tag.backgroundColor = [UIColor colorWithRed:0.878 green:0.639 blue:0.180 alpha:1.0];
+        tag.layer.cornerRadius = 10.5;
+        [hero addSubview:tag];
+        UILabel *tagText = LBL(CGRectMake(0, 0, 52, 21), @"站长", 10.5, UIFontWeightSemibold, [UIColor whiteColor]);
+        tagText.textAlignment = NSTextAlignmentCenter;
+        [tag addSubview:tagText];
+    }
+
+    UIImageView *chev = [[UIImageView alloc] initWithFrame:CGRectMake(cardW - 36, 63, 20, 20)];
+    chev.image = [UIImage systemImageNamed:@"chevron.right"];
+    chev.tintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.7];
+    chev.contentMode = UIViewContentModeScaleAspectFit;
+    [hero addSubview:chev];
+
+    self.coinBar = [[LGCoinBar alloc] initWithFrame:CGRectMake((mw - 196) / 2, 258, 196, 30)];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(coinsChanged:)
                                                  name:LGCoinsChangedNote object:nil];
     [self.view addSubview:self.coinBar];
+
+    /* ── 数据三宫格 ── */
+    UIView *statCard = [[UIView alloc] initWithFrame:CGRectMake(16, 296, cardW, 72)];
+    statCard.backgroundColor = M3Container();
+    statCard.layer.cornerRadius = 20;
+    statCard.layer.cornerCurve = kCACornerCurveContinuous;
+    [self.view addSubview:statCard];
+    statCard.userInteractionEnabled = YES;
+    [statCard addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(checkinCardTapped)]];
+
+    NSArray *titles = @[@"积分", @"连续签到", @"累计签到"];
+    self.coinsValueLabel = LBL(CGRectZero, @"——", 18, UIFontWeightBold, M3OnSurface());
+    self.streakValueLabel = LBL(CGRectZero, @"0", 18, UIFontWeightBold, M3OnSurface());
+    self.totalValueLabel = LBL(CGRectZero, @"0", 18, UIFontWeightBold, M3OnSurface());
+    NSArray *values = @[self.coinsValueLabel, self.streakValueLabel, self.totalValueLabel];
+    CGFloat cellW = cardW / 3.0;
+    for (NSInteger i = 0; i < 3; i++) {
+        UILabel *v = values[i];
+        v.frame = CGRectMake(cellW * i, 12, cellW, 24);
+        v.textAlignment = NSTextAlignmentCenter;
+        [statCard addSubview:v];
+        UILabel *t = LBL(CGRectMake(cellW * i, 40, cellW, 16), titles[i], 10.5, UIFontWeightRegular, M3Variant());
+        t.textAlignment = NSTextAlignmentCenter;
+        [statCard addSubview:t];
+        if (i > 0) {
+            UIView *line = [[UIView alloc] initWithFrame:CGRectMake(cellW * i, 20, 1, 32)];
+            line.backgroundColor = [M3Variant() colorWithAlphaComponent:0.22];
+            [statCard addSubview:line];
+        }
+    }
 
     self.statLabel.hidden = YES;
     self.vaccLabel.hidden = YES;
@@ -456,12 +531,15 @@
         LGCacheMeCoins([json[@"coins"] integerValue], inf);
         self_.coinBar.coins = [json[@"coins"] integerValue];
         self_.coinBar.infinite = inf;
+        self_.coinsValueLabel.text = inf ? @"∞" : [NSString stringWithFormat:@"%ld", (long)[json[@"coins"] integerValue]];
     }];
     [LGAPI get:@"/checkin_my" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_ || error) { return; }
         NSDictionary *checkin = [json[@"checkin"] isKindOfClass:[NSDictionary class]] ? json[@"checkin"] : @{};
         [self_ applyCheckin:[checkin[@"today"] boolValue]];
+        self_.streakValueLabel.text = [NSString stringWithFormat:@"%ld", (long)[checkin[@"streak"] integerValue]];
+        self_.totalValueLabel.text = [NSString stringWithFormat:@"%ld", (long)[checkin[@"total"] integerValue]];
     }];
 }
 
@@ -529,7 +607,7 @@
 
 - (void)buildFeatureList {
     CGFloat w = self.view.bounds.size.width;
-    CGFloat top = 322;
+    CGFloat top = 374;
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, top, w, self.view.bounds.size.height - top)];
     scroll.showsVerticalScrollIndicator = NO;
     scroll.contentInset = UIEdgeInsetsMake(0, 0, 120, 0);

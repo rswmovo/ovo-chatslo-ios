@@ -10,4 +10,7 @@
 - (void)loadData;
 - (void)renderCheckin:(NSDictionary *)checkin;
 - (void)viewDidLoad;
+- (void)renderRank:(NSArray *)rank;
+- (UIView *)podiumColumn:(NSDictionary *)entry place:(NSInteger)place width:(CGFloat)width;
+- (UIView *)rankRow:(NSDictionary *)row place:(NSInteger)place width:(CGFloat)width;
 @end

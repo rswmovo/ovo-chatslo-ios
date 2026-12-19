@@ -18,4 +18,6 @@
 - (void)profileChanged:(NSNotification *)note;
 - (void)refreshCheckinState;
 - (void)viewDidLoad;
+- (void)profileEditTapped;
+- (void)checkinCardTapped;
 @end

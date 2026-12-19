@@ -170,6 +170,16 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
 
 
 
+/* 下载镜像：直连在前，两个 GitHub 加速站跟在后面 */
+static NSArray *LGDownloadMirrors(NSString *url) {
+    NSMutableArray *list = [NSMutableArray arrayWithObject:url];
+    if ([url containsString:@"github.com"] || [url containsString:@"githubusercontent.com"]) {
+        [list addObject:[@"https://ghfast.top/" stringByAppendingString:url]];
+        [list addObject:[@"https://gh-proxy.com/" stringByAppendingString:url]];
+    }
+    return list;
+}
+
 @implementation LGUpdateDownloader
 
 + (instancetype)shared {
@@ -308,22 +318,54 @@ void LGUpdateCheck(void (^done)(NSString *tag, NSString *ipa, NSString *page, NS
     [fh closeFile];
     self.turboPath = dest;
 
-    NSInteger segs = 6;
+    /* 段数按大小自适应：约 256KB 一段，最少 4 段最多 12 段 */
+    long long rawSegs = total / (256 * 1024);
+    NSInteger segs = (NSInteger)MAX(4, MIN(12, rawSegs));
     long long each = (total + segs - 1) / segs;
     self.chunksLeft = 0;
+    self.chunkMirrors = LGDownloadMirrors(urlString);
+    self.chunkTries = [NSMutableDictionary dictionary];
     for (NSInteger i = 0; i < segs; i++) {
         long long start = i * each;
         long long end = MIN(total - 1, start + each - 1);
         if (start > end) { break; }
-        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
-        [req setTimeoutInterval:60];
-        [req setValue:[NSString stringWithFormat:@"bytes=%lld-%lld", start, end] forHTTPHeaderField:@"Range"];
-        NSURLSessionDownloadTask *t = [self.session downloadTaskWithRequest:req];
-        t.taskDescription = [NSString stringWithFormat:@"%lld", start];
-        [self.chunkTasks addObject:t];
-        self.chunksLeft += 1;
-        [t resume];
+        /* 段与段之间轮转镜像，直连和代理同时出力 */
+        [self startChunkFrom:start to:end urlIndex:i];
     }
+}
+
+- (void)startChunkFrom:(long long)start to:(long long)end urlIndex:(NSInteger)urlIndex {
+    if (self.chunkMirrors.count == 0) { return; }
+    NSString *urlString = self.chunkMirrors[urlIndex % self.chunkMirrors.count];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
+    [req setTimeoutInterval:60];
+    [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+    [req setValue:[NSString stringWithFormat:@"bytes=%lld-%lld", start, end] forHTTPHeaderField:@"Range"];
+    NSURLSessionDownloadTask *t = [self.session downloadTaskWithRequest:req];
+    t.taskDescription = [NSString stringWithFormat:@"%lld|%lld|%ld", start, end, (long)(urlIndex % self.chunkMirrors.count)];
+    [self.chunkTasks addObject:t];
+    self.chunksLeft += 1;
+    [t resume];
+}
+
+/* 同一段没下全：换下一个镜像重试，最多三次 */
+- (void)retryChunkStart:(long long)start end:(long long)end urlIndex:(NSInteger)urlIndex {
+    NSNumber *tried = self.chunkTries[@(start)];
+    NSInteger tries = tried ? tried.integerValue : 0;
+    if (tries >= 3) {
+        [self failTurbo:@"网络不稳，下载失败"];
+        return;
+    }
+    self.chunkTries[@(start)] = @(tries + 1);
+    [self startChunkFrom:start to:end urlIndex:urlIndex + 1];
+}
+
+- (void)failTurbo:(NSString *)reason {
+    for (NSURLSessionDownloadTask *t in [self.chunkTasks copy]) { [t cancel]; }
+    [self.chunkTasks removeAllObjects];
+    if (self.turboPath.length) { [[NSFileManager defaultManager] removeItemAtPath:self.turboPath error:nil]; }
+    [self dismissUI];
+    LGToast(reason.length ? reason : @"下载失败，请检查网络");
 }
 
 - (void)cancel {
@@ -365,15 +407,24 @@ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
 didFinishDownloadingToURL:(NSURL *)location {
     if (self.turbo) {
-        long long start = [downloadTask.taskDescription longLongValue];
+        long long start = 0, end = 0;
+        NSInteger urlIndex = 0;
+        sscanf(downloadTask.taskDescription.UTF8String ?: "", "%lld|%lld|%ld", &start, &end, (long *)&urlIndex);
         NSData *data = [NSData dataWithContentsOfURL:location];
-        if (data.length == 0) { return; }
+        long long needed = end - start + 1;
+        if (data.length != needed) {
+            [self.chunkTasks removeObject:downloadTask];
+            self.chunksLeft = MAX(0, self.chunksLeft - 1);
+            [self retryChunkStart:start end:end urlIndex:urlIndex];
+            return;
+        }
         NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:self.turboPath];
         if (fh) {
             [fh seekToFileOffset:(unsigned long long)start];
             [fh writeData:data];
             [fh closeFile];
         }
+        [self.chunkTasks removeObject:downloadTask];
         self.chunksLeft -= 1;
         if (self.chunksLeft <= 0) {
             [(LGRainbowProgress *)self.rainbow setProgress:1.0];
@@ -428,7 +479,18 @@ didFinishDownloadingToURL:(NSURL *)location {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (error) {
         if (self.turbo) {
-            for (NSURLSessionDownloadTask *t in self.chunkTasks) { [t cancel]; }
+            if (error.code == NSURLErrorCancelled) { return; }
+            long long start = 0, end = 0;
+            NSInteger urlIndex = 0;
+            sscanf(task.taskDescription.UTF8String ?: "", "%lld|%lld|%ld", &start, &end, (long *)&urlIndex);
+            if (end > start) {
+                [self.chunkTasks removeObject:task];
+                self.chunksLeft = MAX(0, self.chunksLeft - 1);
+                [self retryChunkStart:start end:end urlIndex:urlIndex];
+                return;
+            }
+            [self failTurbo:@"下载失败，请检查网络"];
+            return;
         }
         [self dismissUI];
         if (error.code != NSURLErrorCancelled) { LGToast(@"下载失败，请检查网络"); }

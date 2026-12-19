@@ -16,4 +16,8 @@
 @property (nonatomic, strong) UIView *meBackdrop;
 @property (nonatomic, strong) UIImageView *meBackdropImage;
 @property (nonatomic, strong) UIView *meFade;
+/* 三宫格数值 */
+@property (nonatomic, strong) UILabel *coinsValueLabel;
+@property (nonatomic, strong) UILabel *streakValueLabel;
+@property (nonatomic, strong) UILabel *totalValueLabel;
 @end

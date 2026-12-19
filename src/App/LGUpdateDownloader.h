@@ -22,4 +22,7 @@
 @property (nonatomic, assign) long long chunkDone;
 @property (nonatomic, assign) NSInteger chunksLeft;
 @property (nonatomic, copy) NSString *turboPath;
+/* 分段的镜像列表与重试次数 */
+@property (nonatomic, strong) NSArray *chunkMirrors;
+@property (nonatomic, strong) NSMutableDictionary *chunkTries;
 @end

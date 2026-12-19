@@ -2730,7 +2730,7 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         NSInteger gidValue = [[[self conv] objectForKey:@"gid"] integerValue];
         if (STR(LGGroupCached(gidValue)[@"owner"]).length && [STR(LGGroupCached(gidValue)[@"owner"]) isEqualToString:STR(cur[@"from"])]) { curRole = @"owner"; }
     }
-    if ([curRole isEqualToString:@"owner"]) { return YES; }
+    /* 同一个人连续发多条只亮第一条，群主也不额外重复 */
     double dt = [cur[@"ts"] doubleValue] - [prev[@"ts"] doubleValue];
     return !(dt >= 0 && dt < 300);
 }
@@ -2851,7 +2851,7 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     CGFloat quoteX = grouped && !mine ? 56 : 16;
     if (!mine) {
         cell.avatarView.frame = CGRectMake(16, 24, 32, 32);
-        cell.avatarView.hidden = NO;
+        cell.avatarView.hidden = !header;
         NSDictionary *peer = [LGChatStore shared].people[STR(message[@"from"])];
         NSString *peerName = STR(peer[@"name"]);
         cell.avatarInitial.text = peerName.length ? [peerName substringToIndex:1] : @"?";
@@ -2874,8 +2874,8 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         if (senderRole.length) {
             [peerBadges addObject:@[([senderRole isEqualToString:@"owner"] ? @"群主" : @"管理员"), M3Primary()]];
         }
-        cell.roleBadge.hidden = peerBadges.count < 1;
-        cell.roleBadge2.hidden = peerBadges.count < 2;
+        cell.roleBadge.hidden = peerBadges.count < 1 || !header;
+        cell.roleBadge2.hidden = peerBadges.count < 2 || !header;
         if (peerBadges.count) {
             CGSize nameSize = [cell.nameLabel.text sizeWithAttributes:@{NSFontAttributeName: cell.nameLabel.font}];
             CGFloat bx = quoteX + nameSize.width + 5;
@@ -2900,8 +2900,9 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.nameLabel.textAlignment = NSTextAlignmentRight;
         cell.nameLabel.frame = CGRectMake(width - 56 - 184, 8, 184, 16);
         cell.roleBadge.hidden = YES;
+        cell.roleBadge2.hidden = YES;
         NSInteger mineGid = [[[self conv] objectForKey:@"gid"] integerValue];
-        if (mineGid > 0) {
+        if (mineGid > 0 && header) {
             NSDictionary *ownGroup = LGGroupCached(mineGid);
             NSString *ownRole = LGMyGroupRole(mineGid);
             if (!ownRole.length) { ownRole = STR(ownGroup[@"my_role"]); }
