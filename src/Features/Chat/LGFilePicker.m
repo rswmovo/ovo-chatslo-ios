@@ -2763,6 +2763,9 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         return cell;
     }
     [[cell.contentView viewWithTag:8899] removeFromSuperview];
+    /* 已读头像行每次复用先清空，各分支自己决定是否重建 */
+    [cell.readBar.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
+    cell.readBar.hidden = YES;
     BOOL mine = ([message[@"from"] integerValue] == [LGMeId() integerValue]);
     BOOL grouped = [self isGroup];
     CGFloat width = tableView.bounds.size.width;
@@ -3367,16 +3370,12 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
             meta = [meta stringByAppendingString:@" · 已翻译"];
         }
     }
-    if (mine) {
-        if ([message[@"read"] boolValue]) { meta = [meta stringByAppendingString:@" · 已读"]; }
-        else if ([message[@"read_count"] integerValue] > 0) {
-            meta = [meta stringByAppendingString:[NSString stringWithFormat:@" · %ld人已读", (long)[message[@"read_count"] integerValue]]];
-        }
-    }
+    /* 已读不再拼进时间文本，改由下方头像行显示 */
     CGFloat metaWidth = 190;
     cell.metaLabel.text = meta;
     cell.metaLabel.textAlignment = mine ? NSTextAlignmentRight : NSTextAlignmentLeft;
     cell.metaLabel.frame = CGRectMake(mine ? (width - rightPad - metaWidth) : x, bubbleY + bubbleH + 3, metaWidth, 12);
+    if (mine) { [self lgLayoutReadBar:cell message:message width:width rightPad:rightPad bubbleY:bubbleY bubbleH:bubbleH]; }
     __weak typeof(self) weakSelfPat = self;
     cell.onPat = ^{ [weakSelfPat patAtIndex:indexPath.row]; };
     BOOL imageMsg = [type isEqualToString:@"image"];
@@ -3570,8 +3569,124 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
-@end
 
+#pragma mark - 已读回执（头像行）
+
+/** 群聊：已读人头像一排，成员全读完补「全部已读」；私聊：对方头像 + 已读 */
+- (void)lgLayoutReadBar:(ChatCell *)cell message:(NSDictionary *)message width:(CGFloat)w
+               rightPad:(CGFloat)rightPad bubbleY:(CGFloat)bubbleY bubbleH:(CGFloat)bubbleH {
+    UIView *bar = cell.readBar;
+    if (!bar) { return; }
+    [bar.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
+    bar.hidden = YES;
+
+    NSArray *readers = [message[@"readers"] isKindOfClass:[NSArray class]] ? message[@"readers"] : @[];
+    BOOL isRead = [message[@"read"] boolValue] || readers.count > 0 || [message[@"read_count"] integerValue] > 0;
+    if (!isRead) { return; }
+
+    BOOL group = [self isGroup];
+    NSMutableArray *uids = [NSMutableArray array];
+    NSInteger meId = [LGMeId() integerValue];
+    for (id r in readers) {
+        if (![r isKindOfClass:[NSDictionary class]]) { continue; }
+        NSInteger u = [r[@"uid"] integerValue];
+        if (u > 0 && u != meId) { [uids addObject:@(u)]; }
+    }
+    if (!uids.count && !group && self.peerUid > 0) { [uids addObject:@(self.peerUid)]; }
+
+    NSInteger show = MIN((NSInteger)uids.count, 4);
+    CGFloat sz = 14.0, overlap = 10.0, cx = 0;
+    for (NSInteger i = 0; i < show; i++) {
+        UIView *dot = [self lgMiniAvatarForUid:[uids[i] integerValue] size:sz];
+        dot.frame = CGRectMake(cx, 0, sz, sz);
+        dot.layer.zPosition = 10 - i;
+        [bar addSubview:dot];
+        cx += overlap;
+    }
+    if (show > 0) { cx -= overlap; cx += sz; }
+
+    NSString *caption = @"";
+    if (uids.count > 0 && [self lgAllReadInGroup:message count:(NSInteger)readers.count]) { caption = @"全部已读"; }
+    else if (uids.count == 0 && !group) { caption = @"已读"; }
+    else if (uids.count == 0 && group) {
+        NSInteger rc = [message[@"read_count"] integerValue];
+        if (rc > 0) { caption = [NSString stringWithFormat:@"%ld人已读", (long)rc]; }
+    }
+
+    CGFloat capW = 0;
+    if (caption.length) {
+        UILabel *cap = LBL(CGRectMake(cx + (show ? 3 : 0), 0, 80, sz), caption, 9.5, UIFontWeightRegular, M3Variant());
+        cap.textAlignment = NSTextAlignmentLeft;
+        capW = [caption sizeWithAttributes:@{NSFontAttributeName: cap.font}].width;
+        cap.frame = CGRectMake(cx + (show ? 3 : 0), (sz - 12) / 2.0, capW + 2, 12);
+        [bar addSubview:cap];
+    }
+
+    CGFloat barW = cx + (caption.length ? (show ? 3 : 0) + capW : 0);
+    if (barW <= 0) { return; }
+    bar.frame = CGRectMake(w - rightPad - barW, bubbleY + bubbleH + 2, barW, sz);
+    bar.hidden = NO;
+
+    /* 时间让位：右对齐到已读行左侧 */
+    CGFloat metaW = 190;
+    cell.metaLabel.frame = CGRectMake(w - rightPad - barW - 6 - metaW, bubbleY + bubbleH + 3, metaW, 12);
+    cell.metaLabel.textAlignment = NSTextAlignmentRight;
+}
+
+static NSUInteger LGReadBarDotSeed(NSInteger uid) { return (NSUInteger)(labs((long)uid) % 6); }
+
+- (UIView *)lgMiniAvatarForUid:(NSInteger)uid size:(CGFloat)sz {
+    UIView *wrap = [[UIView alloc] initWithFrame:CGRectMake(0, 0, sz, sz)];
+    wrap.backgroundColor = [UIColor whiteColor];
+    wrap.layer.cornerRadius = sz / 2.0;
+    wrap.layer.cornerCurve = kCACornerCurveContinuous;
+    wrap.clipsToBounds = YES;
+
+    CGFloat inner = sz - 2.0;
+    NSDictionary *person = [LGChatStore shared].people[[NSString stringWithFormat:@"%ld", (long)uid]];
+    NSString *nm = STR(person[@"name"]);
+    NSArray *colors = @[[UIColor colorWithRed:0.24 green:0.55 blue:1.00 alpha:1],
+                        [UIColor colorWithRed:0.07 green:0.72 blue:0.42 alpha:1],
+                        [UIColor colorWithRed:0.97 green:0.56 blue:0.04 alpha:1],
+                        [UIColor colorWithRed:0.48 green:0.35 blue:0.97 alpha:1],
+                        [UIColor colorWithRed:0.93 green:0.42 blue:0.37 alpha:1],
+                        [UIColor colorWithRed:0.20 green:0.60 blue:0.86 alpha:1]];
+    UIView *ph = [[UIView alloc] initWithFrame:CGRectMake(1, 1, inner, inner)];
+    ph.backgroundColor = colors[LGReadBarDotSeed(uid) % colors.count];
+    ph.layer.cornerRadius = inner / 2.0;
+    ph.clipsToBounds = YES;
+    UILabel *ini = LBL(CGRectMake(0, 0, inner, inner), nm.length ? [nm substringToIndex:1] : @"?",
+                       sz * 0.46, UIFontWeightSemibold, [UIColor whiteColor]);
+    ini.textAlignment = NSTextAlignmentCenter;
+    [ph addSubview:ini];
+    [wrap addSubview:ph];
+
+    NSString *url = AbsoluteURL(STR(person[@"avatar"]));
+    if (url.length) {
+        UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(1, 1, inner, inner)];
+        iv.contentMode = UIViewContentModeScaleAspectFill;
+        iv.layer.cornerRadius = inner / 2.0;
+        iv.clipsToBounds = YES;
+        [LGMedia imageFor:url completion:^(UIImage *image) { if (image) { iv.image = image; } }];
+        [wrap addSubview:iv];
+    }
+    return wrap;
+}
+
+- (BOOL)lgAllReadInGroup:(NSDictionary *)message count:(NSInteger)count {
+    if ([message[@"read_all"] boolValue]) { return YES; }
+    if (count <= 0) { return NO; }
+    NSDictionary *g = LGGroupCached([[[self conv] objectForKey:@"gid"] integerValue]);
+    NSArray *mem = [g[@"members"] isKindOfClass:[NSArray class]] ? g[@"members"] : nil;
+    if (!mem.count) { return NO; }
+    NSInteger total = 0, meId = [LGMeId() integerValue];
+    for (NSDictionary *x in mem) {
+        if ([x isKindOfClass:[NSDictionary class]] && [x[@"uid"] integerValue] != meId) { total++; }
+    }
+    return total > 0 && count >= total;
+}
+
+@end
 
 void LGToast(NSString *text) {
     if (!text.length) { return; }

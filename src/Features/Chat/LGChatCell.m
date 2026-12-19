@@ -684,6 +684,9 @@
 
     self.metaLabel = LBL(CGRectZero, @"", 10.5, UIFontWeightRegular, M3Variant());
     [self.contentView addSubview:self.metaLabel];
+    self.readBar = [[UIView alloc] initWithFrame:CGRectZero];
+    self.readBar.hidden = YES;
+    [self.contentView addSubview:self.readBar];
 
     self.recallLabel = LBL(CGRectZero, @"", 11, UIFontWeightRegular, M3Variant());
     self.recallLabel.textAlignment = NSTextAlignmentCenter;

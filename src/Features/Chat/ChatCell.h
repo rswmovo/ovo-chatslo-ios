@@ -10,6 +10,8 @@
 /** 第二枚角色标签：站长与群主/管理员同时存在时并排显示 */
 @property (nonatomic, strong) UILabel *roleBadge2;
 @property (nonatomic, strong) UILabel *metaLabel;
+/** 已读回执行：一排已读人小头像 + 全部已读/已读 */
+@property (nonatomic, strong) UIView *readBar;
 @property (nonatomic, strong) UIImageView *avatarView;
 @property (nonatomic, strong) UIImageView *mediaView;
 @property (nonatomic, strong) UILabel *avatarInitial;
