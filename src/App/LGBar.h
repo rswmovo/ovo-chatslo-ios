@@ -28,5 +28,7 @@
 - (void)lgApplyStyle:(NSInteger)style;
 - (void)setBadgeHidden:(BOOL)hidden;
 - (void)lgEnableConceptGlow;
+/* 简约风：贴底整宽白条，无圆角无阴影，顶部 1px 分割线 */
+- (void)lgApplyMinimalStyle;
 + (NSArray *)lgConceptColors;
 @end
