@@ -117,6 +117,13 @@ UIView *LGProfileCover(CGFloat width, CGFloat height) {
     delBtn.tag = 876;
     [self.view addSubview:delBtn];
 
+    /* 只清本机的聊天记录，不动好友关系 */
+    UIButton *clearBtn = BTN(CGRectMake(24, 568, w - 48, 40), @"清除聊天记录", self, @selector(clearChatTapped));
+    clearBtn.tag = 877;
+    clearBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [clearBtn setTitleColor:M3Variant() forState:UIControlStateNormal];
+    [self.view addSubview:clearBtn];
+
     /* 已经是好友就别再摆加好友，好友操作只在好友关系下出现 */
     __weak typeof(self) weakStateSelf = self;
     NSInteger profileUid = [STR(self.user[@"id"]) integerValue];
@@ -128,6 +135,7 @@ UIView *LGProfileCover(CGFloat width, CGFloat height) {
         [self_.view viewWithTag:874].hidden = isFriend || isMe;
         [self_.view viewWithTag:875].hidden = !isFriend;
         [self_.view viewWithTag:876].hidden = !isFriend;
+        [self_.view viewWithTag:877].hidden = !isFriend;
         if (!isFriend) {
             [self_.view viewWithTag:874].frame = CGRectMake(24, 380, self_.view.bounds.size.width - 48, 48);
         }
@@ -258,6 +266,33 @@ UIView *LGProfileCover(CGFloat width, CGFloat height) {
     NSString *key = [NSString stringWithFormat:@"u:%@", STR(self.user[@"id"])];
     ChatViewController *chat = [[ChatViewController alloc] initWithKey:key];
     [self.navigationController pushViewController:chat animated:YES];
+}
+
+/** 两级确认：先说清影响范围，再确认一次才删 */
+- (void)clearChatTapped {
+    __weak typeof(self) weakSelf = self;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清除聊天记录"
+                                                                  message:@"只清空本机和这个好友的聊天记录，对方那边不受影响，服务器也不删。"
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"继续" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [weakSelf clearChatAgain];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)clearChatAgain {
+    NSString *key = [NSString stringWithFormat:@"u:%@", STR(self.user[@"id"])];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"再确认一次"
+                                                                  message:@"清除后本机看不到和他的历史消息；再进会话会从服务器重新拉一份。"
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"清除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [[LGChatStore shared] clearMessagesForKey:key];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+        LGToast(@"聊天记录已清除");
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)addTapped {

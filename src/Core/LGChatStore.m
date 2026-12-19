@@ -246,7 +246,13 @@ NSDictionary *LGQuoteIndexLookup(NSString *mid) {
 - (void)clearMessagesForKey:(NSString *)key {
     NSMutableDictionary *conv = self.conversations[key];
     if (!conv) { return; }
-    [conv[@"messages"] removeAllObjects];
+    /* 从 JSON 反序列化回来的 messages 可能不是可变数组，直接 removeAllObjects 会炸 */
+    id rawMessages = conv[@"messages"];
+    if ([rawMessages isKindOfClass:[NSMutableArray class]]) {
+        [(NSMutableArray *)rawMessages removeAllObjects];
+    } else {
+        conv[@"messages"] = [NSMutableArray array];
+    }
     conv[@"lastText"] = @"";
     conv[@"lastTs"] = @0;
     conv[@"unread"] = @0;

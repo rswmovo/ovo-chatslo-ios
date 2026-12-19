@@ -451,6 +451,7 @@ void LGGroupPrefetch(NSInteger gid) {
         [list addObject:@{@"title": [NSString stringWithFormat:@"已移出成员 (%lu)", (unsigned long)kickedList.count]}];
     }
     [list addObject:@{@"title": @"群二维码"}];
+    [list addObject:@{@"title": @"清除聊天记录", @"danger": @YES}];
     [list addObject:@{@"title": @"退出群聊", @"danger": @YES}];
     if ([self isOwner]) { [list addObject:@{@"title": @"解散群聊", @"danger": @YES}]; }
     return list;
@@ -466,6 +467,7 @@ void LGGroupPrefetch(NSInteger gid) {
     if ([title isEqualToString:@"邀请好友入群"]) { [self inviteTapped]; return; }
     if ([title isEqualToString:@"设置群头像"]) { [self avatarTapped]; return; }
     if ([title hasPrefix:@"已移出成员"]) { [self showKickedMembers]; return; }
+    if ([title isEqualToString:@"清除聊天记录"]) { [self askClearHistory]; return; }
     if ([title isEqualToString:@"群二维码"]) {
         GroupQRCodeViewController *page = [[GroupQRCodeViewController alloc] init];
         page.gid = self.gid;
@@ -495,6 +497,34 @@ void LGGroupPrefetch(NSInteger gid) {
             [weakSelf.navigationController popToRootViewControllerAnimated:YES];
         });
     }];
+}
+
+/** 两级确认：先说清影响范围，再确认一次才删 */
+- (void)askClearHistory {
+    __weak typeof(self) weakSelf = self;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清除聊天记录"
+                                                                  message:@"只清空本机这个群的记录，其他成员的聊天不受影响，服务器也不删。"
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"继续" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        [weakSelf askClearHistoryAgain];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)askClearHistoryAgain {
+    __weak typeof(self) weakSelf = self;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"再确认一次"
+                                                                  message:@"清除后本机看不到这个群的历史消息；再进会话会从服务器重新拉一份。"
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"清除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+        NSString *key = [NSString stringWithFormat:@"g:%ld", (long)weakSelf.gid];
+        [[LGChatStore shared] clearMessagesForKey:key];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
+        LGToast(@"本群聊天记录已清除");
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)editNoticeTapped {

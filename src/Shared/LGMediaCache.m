@@ -57,6 +57,18 @@
 @end
 
 
+/** 图片内存缓存提到文件级：清理缓存要能整块清掉 */
+static NSCache *LGMediaImageCache(void) {
+    static NSCache *cache = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 240;
+        cache.totalCostLimit = 48 * 1024 * 1024;
+    });
+    return cache;
+}
+
 @implementation LGMedia
 
 + (NSString *)dir {
@@ -93,13 +105,7 @@
 
 + (void)imageFor:(NSString *)url completion:(void (^)(UIImage *))completion {
     if (!url.length) { return; }
-    static NSCache *cache = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        cache = [[NSCache alloc] init];
-        cache.countLimit = 240;
-        cache.totalCostLimit = 48 * 1024 * 1024;
-    });
+    NSCache *cache = LGMediaImageCache();
     UIImage *cached = [cache objectForKey:url];
     if (cached) { completion(cached); return; }
     NSString *path = [[self dir] stringByAppendingPathComponent:[self keyFor:url]];
@@ -152,6 +158,19 @@
             }
         }];
     [task resume];
+}
+
+/**
+ * 头文件一直声明着这个方法，实现却漏了；设置页清缓存时一调就是 unrecognized selector，必崩。
+ * url 为空表示整块清掉。
+ */
++ (void)cancelFor:(NSString *)url {
+    if (!url.length) {
+        [LGMediaImageCache() removeAllObjects];
+        return;
+    }
+    [LGMediaImageCache() removeObjectForKey:url];
+    [[NSFileManager defaultManager] removeItemAtPath:[[self dir] stringByAppendingPathComponent:[self keyFor:url]] error:nil];
 }
 
 + (void)videoFor:(NSString *)url progress:(void (^)(double))progress completion:(void (^)(NSString *, NSString *))completion {

@@ -553,19 +553,28 @@ NSString *LGChatMediaDir(void) {
                                                            preferredStyle:UIAlertControllerStyleAlert];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"清理" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-        NSFileManager *manager = [NSFileManager defaultManager];
-        NSString *base = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) firstObject];
-        NSString *tmp = NSTemporaryDirectory();
-        for (NSString *file in [manager contentsOfDirectoryAtPath:tmp error:nil]) {
-            if ([file hasPrefix:@"lg-upload"] || [file hasPrefix:@"lg_voice"]) {
-                [manager removeItemAtPath:[tmp stringByAppendingPathComponent:file] error:nil];
+        /* 几百兆的目录在主线程一边删一边刷界面会卡死甚至被系统杀掉：丢到后台，删完再回主线程 */
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSFileManager *manager = [NSFileManager defaultManager];
+            NSString *base = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) firstObject];
+            NSString *tmp = NSTemporaryDirectory();
+            NSArray *tmpFiles = [manager contentsOfDirectoryAtPath:tmp error:nil];
+            for (NSString *file in tmpFiles) {
+                if ([file hasPrefix:@"lg-upload"] || [file hasPrefix:@"lg_voice"] || [file hasPrefix:@"lg-avatar"]) {
+                    [manager removeItemAtPath:[tmp stringByAppendingPathComponent:file] error:nil];
+                }
             }
-        }
-        NSString *webCache = [base stringByAppendingPathComponent:@"com.hackemist.SDWebImageCache.default"];
-        [manager removeItemAtPath:webCache error:nil];
-        [LGMedia cancelFor:@""];
-        LGToast(@"缓存已清理");
-        [self refreshSizes];
+            NSString *webCache = [base stringByAppendingPathComponent:@"com.hackemist.SDWebImageCache.default"];
+            [manager removeItemAtPath:webCache error:nil];
+            /* 之前漏了这个大头：真正占空间的是 Caches/LGMedia，不删的话清完体积一点不变 */
+            NSString *mediaDir = [base stringByAppendingPathComponent:@"LGMedia"];
+            [manager removeItemAtPath:mediaDir error:nil];
+            [LGMedia cancelFor:@""];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                LGToast(@"缓存已清理");
+                [self refreshSizes];
+            });
+        });
     }]];
     [self presentViewController:sheet animated:YES completion:nil];
 }
@@ -579,14 +588,25 @@ NSString *LGChatMediaDir(void) {
         LGChatStore *store = [LGChatStore shared];
         /* 只清本地消息副本，会话和好友/群都留着；进会话会从服务器重新拉历史 */
         for (NSString *key in store.conversations.allKeys) {
-            NSMutableDictionary *conv = store.conversations[key];
-            [conv[@"messages"] removeAllObjects];
+            id rawConv = store.conversations[key];
+            if (![rawConv isKindOfClass:[NSMutableDictionary class]]) { continue; }
+            NSMutableDictionary *conv = (NSMutableDictionary *)rawConv;
+            /* 从 JSON 读回来时 messages 可能是不可变数组，直接 removeAllObjects 会炸 */
+            id rawMessages = conv[@"messages"];
+            if ([rawMessages isKindOfClass:[NSMutableArray class]]) {
+                [(NSMutableArray *)rawMessages removeAllObjects];
+            } else {
+                conv[@"messages"] = [NSMutableArray array];
+            }
             conv[@"lastText"] = @"";
             conv[@"lastTs"] = @0;
             conv[@"unread"] = @0;
         }
         [store save];
-        [[NSFileManager defaultManager] removeItemAtPath:LGChatMediaDir() error:nil];
+        NSString *chatMedia = LGChatMediaDir();
+        if (chatMedia.length) {
+            [[NSFileManager defaultManager] removeItemAtPath:chatMedia error:nil];
+        }
         [[NSNotificationCenter defaultCenter] postNotificationName:@"LGChatDidChange" object:nil];
         [self refreshSizes];
         LGToast(@"本地消息已清理，进会话会从服务器拉回来");
