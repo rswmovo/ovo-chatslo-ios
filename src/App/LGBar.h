@@ -4,6 +4,7 @@
 
 @interface LGBar : UIView
 @property (nonatomic, copy) void (^onSelect)(NSInteger index);
+@property (nonatomic, copy) void (^onLongPress)(NSInteger index);
 @property (nonatomic, assign) NSInteger selectedIndex;
 @property (nonatomic, strong) UIView *indicator;
 @property (nonatomic, strong) NSMutableArray *items;

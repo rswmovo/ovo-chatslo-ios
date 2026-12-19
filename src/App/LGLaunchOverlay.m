@@ -1,5 +1,7 @@
 #import "LGUmbrella.h"
 
+void LGUnreadSheetPresent(UINavigationController *nav);
+
 #pragma mark - 启动加载层（黑色背景 + 双弧旋转）
 
 
@@ -173,6 +175,13 @@
                                     symbols:@[@"bubble.left.and.bubble.right.fill", @"person.2.fill", @"person.crop.circle.fill"]];
     self.bar.badgeIndex = 0;
     self.bar.onSelect = ^(NSInteger index) { [weakSelf switchTo:index]; };
+    /* 长按「好友」：从底部弹半屏未读面板 */
+    self.bar.onLongPress = ^(NSInteger index) {
+        if (index != 0) { return; }
+        MainTabController *strong = weakSelf;
+        if (!strong) { return; }
+        LGUnreadSheetPresent(strong.chatNav);
+    };
     self.chatNav.delegate = self;
     self.contactsNav.delegate = self;
     self.meNav.delegate = self;

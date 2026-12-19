@@ -458,6 +458,10 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
     }
 
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(longPressed:)];
+    longPress.minimumPressDuration = 0.4;
+    longPress.cancelsTouchesInView = NO;
+    [self addGestureRecognizer:longPress];
     _selectedIndex = 0;
     if (LGConceptUIEnabled()) { [self lgEnableConceptGlow]; }
     return self;
@@ -808,6 +812,16 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
             mark.backgroundColor = [UIColor clearColor];
         }
     }
+}
+
+- (void)longPressed:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) { return; }
+    CGFloat slot = self.bounds.size.width / MAX(1, (CGFloat)self.items.count);
+    CGPoint point = [gesture locationInView:self];
+    NSInteger index = MAX(0, MIN((NSInteger)self.items.count - 1, (NSInteger)(point.x / slot)));
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [haptic impactOccurred];
+    if (self.onLongPress) { self.onLongPress(index); }
 }
 
 - (void)tapped:(UITapGestureRecognizer *)gesture {
