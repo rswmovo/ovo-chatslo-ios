@@ -4,6 +4,7 @@
 #pragma mark - 开放平台内置浏览器
 
 static NSString *const kLGOpenPlatformHome = @"https://a9dff57310a1c009a.app.workbuddy.host/?sharecode=2AADU6GCOD";
+static NSString *const kLGOpenPlatformWeb = @"https://glmegf-ef.xin/#chat";
 static NSString *const kLGOpenPlatformHost = @"glmegf-ef.xin";
 
 @interface LGOpenPlatformViewController () <WKNavigationDelegate, WKUIDelegate>
@@ -11,6 +12,7 @@ static NSString *const kLGOpenPlatformHost = @"glmegf-ef.xin";
 @property (nonatomic, strong) UIView *addrWrap;
 @property (nonatomic, strong) UILabel *addrLabel;
 @property (nonatomic, assign) BOOL observing;
+@property (nonatomic, assign) BOOL showingWeb;
 @end
 
 @implementation LGOpenPlatformViewController
@@ -22,6 +24,22 @@ static NSString *const kLGOpenPlatformHost = @"glmegf-ef.xin";
 
     CGFloat w = self.view.bounds.size.width;
     CGFloat top = 96;
+
+    /* 顶部小条：右边挂“网页版”，首屏也点得到，但网址仍然藏着 */
+    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, top, w, 36)];
+    [self.view addSubview:bar];
+
+    UIButton *webBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    webBtn.frame = CGRectMake(w - 88, 3, 76, 30);
+    webBtn.backgroundColor = M3High();
+    webBtn.layer.cornerRadius = 15;
+    [webBtn setTitle:@"网页版" forState:UIControlStateNormal];
+    webBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    [webBtn setTitleColor:M3Primary() forState:UIControlStateNormal];
+    [webBtn addTarget:self action:@selector(webVersionTapped) forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:webBtn];
+
+    top += 36;
 
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     cfg.allowsInlineMediaPlayback = YES;
@@ -63,6 +81,12 @@ static NSString *const kLGOpenPlatformHost = @"glmegf-ef.xin";
     if (self.observing) {
         @try { [self.web removeObserver:self forKeyPath:@"URL"]; } @catch (NSException *e) { }
     }
+    /* WKWebView 还在加载时被释放会崩在 WebKit 内部，退出前先把回调全断掉 */
+    @try {
+        self.web.navigationDelegate = nil;
+        self.web.UIDelegate = nil;
+        [self.web stopLoading];
+    } @catch (NSException *e) { }
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
@@ -74,13 +98,27 @@ static NSString *const kLGOpenPlatformHost = @"glmegf-ef.xin";
 /** 首页那层不露地址；一旦进到 glmegf-ef.xin 就把完整网址亮出来 */
 - (void)syncAddress {
     NSString *url = self.web.URL.absoluteString ?: @"";
-    BOOL show = [url rangeOfString:kLGOpenPlatformHost].location != NSNotFound;
+    /* 分享码首页一律不露地址；退回来时也要收回去 */
+    if ([url rangeOfString:@"workbuddy.host"].location != NSNotFound) {
+        self.showingWeb = NO;
+    } else if ([url rangeOfString:kLGOpenPlatformHost].location != NSNotFound) {
+        self.showingWeb = YES;
+    }
+    BOOL show = self.showingWeb && [url rangeOfString:kLGOpenPlatformHost].location != NSNotFound;
     self.addrWrap.hidden = !show;
-    CGFloat top = 96;
+    CGFloat top = 132;
     CGFloat barH = show ? 28 : 0;
     self.web.frame = CGRectMake(0, top + barH, self.view.bounds.size.width,
                                self.view.bounds.size.height - top - barH);
     if (show) { self.addrLabel.text = url; }
+}
+
+- (void)webVersionTapped {
+    NSURL *url = [NSURL URLWithString:kLGOpenPlatformWeb];
+    if (!url) { return; }
+    self.showingWeb = YES;
+    self.addrWrap.hidden = NO;
+    [self.web loadRequest:[NSURLRequest requestWithURL:url]];
 }
 
 #pragma mark - 导航
