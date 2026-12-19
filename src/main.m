@@ -3634,9 +3634,13 @@ static double LGVoiceRate(void) {
 
 @interface LGPlayer : NSObject
 @property (nonatomic, strong) AVAudioPlayer *player;
+/** 当前播放的消息 id，撤回时用来判断该不该停 */
+@property (nonatomic, copy) NSString *currentKey;
 + (instancetype)shared;
 - (void)playURL:(NSString *)url;
+- (void)playURL:(NSString *)url key:(NSString *)key;
 - (void)playFile:(NSString *)path;
+- (void)playFile:(NSString *)path key:(NSString *)key;
 - (void)stop;
 @end
 
@@ -3652,11 +3656,17 @@ static double LGVoiceRate(void) {
 - (void)stop {
     [self.player stop];
     self.player = nil;
+    self.currentKey = nil;
 }
 
 - (void)playFile:(NSString *)path {
+    [self playFile:path key:nil];
+}
+
+- (void)playFile:(NSString *)path key:(NSString *)key {
     if (!path.length) { return; }
     [self stop];
+    self.currentKey = key.length ? key : path;
     AVAudioSession *session = [AVAudioSession sharedInstance];
     [session setCategory:AVAudioSessionCategoryPlayback error:nil];
     [session setActive:YES error:nil];
@@ -3669,16 +3679,30 @@ static double LGVoiceRate(void) {
 }
 
 - (void)playURL:(NSString *)url {
+    [self playURL:url key:nil];
+}
+
+- (void)playURL:(NSString *)url key:(NSString *)key {
     if (!url.length) { return; }
     [self stop];
+    self.currentKey = key;
+    /* URL 里带中文/空格时 URLWithString 返回 nil，直接丢给 dataTaskWithURL 会崩，必须先兜住 */
+    NSURL *target = [NSURL URLWithString:LGShareURL(url)];
+    if (!target) {
+        NSString *escaped = [url stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLFragmentAllowedCharacterSet]];
+        target = escaped.length ? [NSURL URLWithString:(LGShareURL(escaped) ?: escaped)] : nil;
+    }
+    if (!target) { return; }
     AVAudioSession *session = [AVAudioSession sharedInstance];
     [session setCategory:AVAudioSessionCategoryPlayback error:nil];
     [session setActive:YES error:nil];
     __weak typeof(self) weakSelf = self;
-    [[[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:LGShareURL(url)]
+    [[[NSURLSession sharedSession] dataTaskWithURL:target
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (!data.length) { return; }
             dispatch_async(dispatch_get_main_queue(), ^{
+                /* 下载期间被撤回/切到别的语音，就不要播了 */
+                if (key.length && ![key isEqualToString:weakSelf.currentKey]) { return; }
                 AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:data error:nil];
                 if (!player) { return; }
                 weakSelf.player = player;
@@ -9481,6 +9505,10 @@ static NSString *LGNotifTime(NSDictionary *item) {
 @property (nonatomic, assign) NSInteger firstUnreadRow;
 @property (nonatomic, strong) NSString *readAnchorId;
 @property (nonatomic, assign) NSInteger lgWindowSize;
+/** 正在播放的语音消息 id：撤回时据此停播 */
+@property (nonatomic, copy) NSString *playingMessageId;
+/** 已上报过 /read 的消息 id，避免重复上报 */
+@property (nonatomic, strong) NSMutableSet *lgReceiptSent;
 - (instancetype)initWithKey:(NSString *)key;
 @end
 
@@ -13052,6 +13080,48 @@ static LGFilePickHelper *gFilePickHelper = nil;
     return [NSString stringWithFormat:@"用户%ld", (long)uid];
 }
 
+/** 已读人头像：有头像图就用图，没有就用名字首字 */
+- (UIView *)lgReadDotForUid:(NSInteger)uid name:(NSString *)name size:(CGFloat)size {
+    UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, size, size)];
+    dot.backgroundColor = M3High();
+    dot.clipsToBounds = YES;
+    dot.layer.cornerRadius = size / 2;
+    dot.layer.cornerCurve = kCACornerCurveContinuous;
+    dot.layer.borderWidth = 1;
+    dot.layer.borderColor = M3Surface().CGColor;
+    UILabel *initial = LBL(dot.bounds, @"", size * 0.56, UIFontWeightSemibold, M3Primary());
+    initial.textAlignment = NSTextAlignmentCenter;
+    initial.text = name.length ? [name substringToIndex:1] : @"?";
+    [dot addSubview:initial];
+
+    NSString *avatarURL = @"";
+    for (NSDictionary *x in [self lgGroupMembers]) {
+        if (![x isKindOfClass:[NSDictionary class]]) { continue; }
+        NSInteger xid = [x[@"id"] integerValue] ?: [x[@"uid"] integerValue];
+        if (xid != uid) { continue; }
+        avatarURL = AbsoluteURL(STR(x[@"avatar"]));
+        break;
+    }
+    if (!avatarURL.length) {
+        NSDictionary *person = [LGChatStore shared].people[STR(@(uid))];
+        avatarURL = AbsoluteURL(STR(person[@"avatar"]));
+    }
+    if (avatarURL.length) {
+        UIImageView *iv = [[UIImageView alloc] initWithFrame:dot.bounds];
+        iv.contentMode = UIViewContentModeScaleAspectFill;
+        iv.clipsToBounds = YES;
+        [dot addSubview:iv];
+        __weak UIImageView *weakIV = iv;
+        __weak UILabel *weakInitial = initial;
+        [LGMedia imageFor:avatarURL completion:^(UIImage *image) {
+            if (!image) { return; }
+            weakIV.image = image;
+            weakInitial.text = @"";
+        }];
+    }
+    return dot;
+}
+
 - (void)lgShowReadStatus:(NSDictionary *)m {
     NSArray<NSNumber *> *readers = [self lgReadersOf:m];
     NSArray *members = [self lgGroupMembers];
@@ -13564,6 +13634,17 @@ static void LGWarmupSocial(void) {
 - (void)reloadMessages {
     NSMutableDictionary *conv = [self conv];
     NSArray *all = conv[@"messages"] ?: @[];
+    /* 撤回的消息如果正在播，先停掉再重绘 */
+    if (self.playingMessageId.length) {
+        for (NSDictionary *one in all) {
+            if ([STR(one[@"id"]) isEqualToString:self.playingMessageId] && [one[@"recalled"] boolValue]) {
+                [[LGPlayer shared] stop];
+                [self lgDropVoiceCache:self.playingMessageId];
+                self.playingMessageId = @"";
+                break;
+            }
+        }
+    }
     NSArray *hidden = [[NSUserDefaults standardUserDefaults] arrayForKey:LGMsgHiddenKey(self.convKey)] ?: @[];
     NSMutableArray *tagged = [NSMutableArray array];
     for (NSDictionary *m in all) {
@@ -13764,13 +13845,45 @@ static void LGWarmupSocial(void) {
     });
     NSDictionary *audio = [message[@"audio"] isKindOfClass:[NSDictionary class]] ? message[@"audio"] : nil;
     NSString *localPath = STR(audio[@"local_path"] ?: message[@"local_path"]);
+    NSString *voiceMid = STR(message[@"id"]);
+    self.playingMessageId = voiceMid;
     if (localPath.length && [[NSFileManager defaultManager] fileExistsAtPath:localPath]) {
-        [[LGPlayer shared] playFile:localPath];
+        [[LGPlayer shared] playFile:localPath key:voiceMid];
         return;
     }
     NSString *url = AbsoluteURL(audio[@"url"] ?: message[@"url"]);
-    if (!url.length) { return; }
-    [[LGPlayer shared] playURL:url];
+    if (!url.length) { self.playingMessageId = @""; return; }
+    [[LGPlayer shared] playURL:url key:voiceMid];
+}
+
+/** 撤回后本地缓存的语音文件要删掉，不然从缓存里还能听 */
+- (void)lgDropVoiceCache:(NSString *)mid {
+    if (!mid.length) { return; }
+    NSMutableDictionary *conv = [[LGChatStore shared] conversations][self.convKey];
+    NSMutableArray *list = [conv[@"messages"] isKindOfClass:[NSArray class]] ? conv[@"messages"] : nil;
+    for (NSMutableDictionary *m in list) {
+        if (![STR(m[@"id"]) isEqualToString:mid]) { continue; }
+        NSMutableDictionary *audio = [m[@"audio"] isKindOfClass:[NSDictionary class]] ? [m[@"audio"] mutableCopy] : nil;
+        NSString *path = STR(audio[@"local_path"] ?: m[@"local_path"]);
+        if (path.length) { [[NSFileManager defaultManager] removeItemAtPath:path error:nil]; }
+        m[@"local_path"] = @"";
+        if (audio) { audio[@"local_path"] = @""; m[@"audio"] = audio; }
+        [[LGChatStore shared] save];
+        return;
+    }
+}
+
+/** 消息被撤回时：若正在播的就是它，立刻停，并清缓存 */
+- (void)lgStopVoiceIfRecalled {
+    if (!self.playingMessageId.length) { return; }
+    for (NSDictionary *m in self.messages) {
+        if (![STR(m[@"id"]) isEqualToString:self.playingMessageId]) { continue; }
+        if (![m[@"recalled"] boolValue]) { continue; }
+        [[LGPlayer shared] stop];
+        [self lgDropVoiceCache:self.playingMessageId];
+        self.playingMessageId = @"";
+        return;
+    }
 }
 
 - (void)storeChanged {
@@ -13945,15 +14058,20 @@ static void LGWarmupSocial(void) {
 }
 
 - (void)reportReadReceipts {
+    if (!self.lgReceiptSent) { self.lgReceiptSent = [NSMutableSet set]; }
     NSMutableArray *ids = [NSMutableArray array];
     for (NSDictionary *m in [self.messages reverseObjectEnumerator]) {
         if (ids.count >= 80) { break; }
         if ([m[@"from"] integerValue] == [LGMeId() integerValue]) { continue; }
         if ([m[@"recalled"] boolValue]) { continue; }
         NSString *mid = STR(m[@"id"]);
-        if (mid.length && ![mid hasPrefix:@"local-"]) { [ids addObject:mid]; }
+        if (!mid.length || [mid hasPrefix:@"local-"]) { continue; }
+        if ([self.lgReceiptSent containsObject:mid]) { continue; }
+        [ids addObject:mid];
     }
     if (!ids.count) { return; }
+    /* 每条只上报一次：服务端收到后会给发送方推 read，重复上报只会让对面疯狂刷新 */
+    [self.lgReceiptSent addObjectsFromArray:ids];
     [LGAPI post:@"/read" body:@{@"ids": ids} completion:^(NSDictionary *json, NSError *error) { }];
 }
 
@@ -15530,6 +15648,8 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         cell.mediaView.hidden = YES;
         cell.nameLabel.hidden = YES;
         cell.avatarView.hidden = YES;
+        cell.readBar.hidden = YES;
+        for (UIView *vv in [cell.readBar.subviews copy]) { [vv removeFromSuperview]; }
         cell.metaLabel.text = @"";
         cell.recallLabel.hidden = NO;
         cell.recallLabel.text = mine ? @"你撤回了一条消息" : @"对方撤回了一条消息";
@@ -16002,6 +16122,32 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.metaLabel.text = meta;
     cell.metaLabel.textAlignment = mine ? NSTextAlignmentRight : NSTextAlignmentLeft;
     cell.metaLabel.frame = CGRectMake(mine ? (width - rightPad - metaWidth) : x, bubbleY + bubbleH + 3, metaWidth, 12);
+
+    /* 自己发的群消息：气泡下方排一排已读人头像，紧挨着"已读/全部已读" */
+    for (UIView *vv in [cell.readBar.subviews copy]) { [vv removeFromSuperview]; }
+    cell.readBar.hidden = YES;
+    cell.readBar.tag = indexPath.row;
+    if (mine && [self lgIsGroupChat]) {
+        NSArray<NSNumber *> *rs = [self lgReadersOf:message];
+        CGFloat av = 13, gap = -3.0, cur = 0;
+        NSInteger shown = 0;
+        for (NSNumber *n in rs) {
+            if (shown >= 4) { break; }
+            NSString *nm = [self lgNameForUid:n.integerValue members:[self lgGroupMembers]];
+            UIView *dot = [self lgReadDotForUid:n.integerValue name:nm size:av];
+            dot.frame = CGRectMake(cur, 0, av, av);
+            [cell.readBar addSubview:dot];
+            cur += av + gap;
+            shown++;
+        }
+        CGFloat barW = shown ? (cur - gap) : 0;
+        if (barW > 0) {
+            cell.readBar.hidden = NO;
+            cell.readBar.frame = CGRectMake(width - rightPad - barW, bubbleY + bubbleH + 2, barW, av);
+            cell.metaLabel.frame = CGRectMake(width - rightPad - barW - 4 - metaWidth, bubbleY + bubbleH + 3, metaWidth, 12);
+            [cell.contentView bringSubviewToFront:cell.readBar];
+        }
+    }
     __weak typeof(self) weakSelfPat = self;
     cell.onPat = ^{ [weakSelfPat patAtIndex:indexPath.row]; };
     NSDictionary *readMsg = message;

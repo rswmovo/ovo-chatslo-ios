@@ -46,11 +46,17 @@ double LGVoiceRate(void) {
 - (void)stop {
     [self.player stop];
     self.player = nil;
+    self.currentKey = nil;
 }
 
 - (void)playFile:(NSString *)path {
+    [self playFile:path key:nil];
+}
+
+- (void)playFile:(NSString *)path key:(NSString *)key {
     if (!path.length) { return; }
     [self stop];
+    self.currentKey = key.length ? key : path;
     AVAudioSession *session = [AVAudioSession sharedInstance];
     [session setCategory:AVAudioSessionCategoryPlayback error:nil];
     [session setActive:YES error:nil];
@@ -63,16 +69,31 @@ double LGVoiceRate(void) {
 }
 
 - (void)playURL:(NSString *)url {
+    [self playURL:url key:nil];
+}
+
+- (void)playURL:(NSString *)url key:(NSString *)key {
     if (!url.length) { return; }
     [self stop];
+    self.currentKey = key;
+    /* URL 带中文/空格时 URLWithString 会返回 nil，直接交给 dataTaskWithURL 会整个崩掉，必须先兜住 */
+    NSString *shareURL = LGShareURL(url);
+    NSURL *target = [NSURL URLWithString:shareURL];
+    if (!target) {
+        NSString *escaped = [shareURL stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLFragmentAllowedCharacterSet]];
+        target = escaped.length ? [NSURL URLWithString:escaped] : nil;
+    }
+    if (!target) { return; }
     AVAudioSession *session = [AVAudioSession sharedInstance];
     [session setCategory:AVAudioSessionCategoryPlayback error:nil];
     [session setActive:YES error:nil];
     __weak typeof(self) weakSelf = self;
-    [[[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:LGShareURL(url)]
+    [[[NSURLSession sharedSession] dataTaskWithURL:target
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             if (!data.length) { return; }
             dispatch_async(dispatch_get_main_queue(), ^{
+                /* 下载期间被撤回或切到别的语音，就不再播 */
+                if (key.length && ![key isEqualToString:weakSelf.currentKey]) { return; }
                 AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:data error:nil];
                 if (!player) { return; }
                 weakSelf.player = player;

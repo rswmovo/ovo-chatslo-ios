@@ -688,6 +688,9 @@
     [self.contentView addSubview:self.metaLabel];
     self.readBar = [[UIView alloc] initWithFrame:CGRectZero];
     self.readBar.hidden = YES;
+    self.readBar.userInteractionEnabled = YES;
+    /* 点已读人头像同样打开"谁读了/谁没读" */
+    [self.readBar addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(readBarTapped)]];
     [self.contentView addSubview:self.readBar];
 
     self.recallLabel = LBL(CGRectZero, @"", 11, UIFontWeightRegular, M3Variant());
@@ -768,6 +771,10 @@
 }
 
 - (void)metaTapped {
+    if (self.onReadTap) { self.onReadTap(); }
+}
+
+- (void)readBarTapped {
     if (self.onReadTap) { self.onReadTap(); }
 }
 

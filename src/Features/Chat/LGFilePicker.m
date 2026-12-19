@@ -877,6 +877,17 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
 - (void)reloadMessages {
     NSMutableDictionary *conv = [self conv];
     NSArray *all = conv[@"messages"] ?: @[];
+    /* 正在播的语音被撤回了：先停，再删缓存，然后才重绘 */
+    if (self.playingMessageId.length) {
+        for (NSDictionary *one in all) {
+            if (![STR(one[@"id"]) isEqualToString:self.playingMessageId]) { continue; }
+            if (![one[@"recalled"] boolValue]) { continue; }
+            [[LGPlayer shared] stop];
+            [self lgDropVoiceCache:self.playingMessageId];
+            self.playingMessageId = @"";
+            break;
+        }
+    }
     NSArray *hidden = [[NSUserDefaults standardUserDefaults] arrayForKey:LGMsgHiddenKey(self.convKey)] ?: @[];
     NSMutableArray *tagged = [NSMutableArray array];
     for (NSDictionary *m in all) {
@@ -1077,13 +1088,33 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     });
     NSDictionary *audio = [message[@"audio"] isKindOfClass:[NSDictionary class]] ? message[@"audio"] : nil;
     NSString *localPath = STR(audio[@"local_path"] ?: message[@"local_path"]);
+    NSString *voiceMid = STR(message[@"id"]);
+    self.playingMessageId = voiceMid;
     if (localPath.length && [[NSFileManager defaultManager] fileExistsAtPath:localPath]) {
-        [[LGPlayer shared] playFile:localPath];
+        [[LGPlayer shared] playFile:localPath key:voiceMid];
         return;
     }
     NSString *url = AbsoluteURL(audio[@"url"] ?: message[@"url"]);
-    if (!url.length) { return; }
-    [[LGPlayer shared] playURL:url];
+    if (!url.length) { self.playingMessageId = @""; return; }
+    [[LGPlayer shared] playURL:url key:voiceMid];
+}
+
+/** 撤回后删掉本地语音缓存，不然从缓存里还能听 */
+- (void)lgDropVoiceCache:(NSString *)mid {
+    if (!mid.length) { return; }
+    NSMutableDictionary *conv = [self conv];
+    NSArray *list = [conv[@"messages"] isKindOfClass:[NSArray class]] ? conv[@"messages"] : @[];
+    for (NSMutableDictionary *m in list) {
+        if (![m isKindOfClass:[NSMutableDictionary class]]) { continue; }
+        if (![STR(m[@"id"]) isEqualToString:mid]) { continue; }
+        NSMutableDictionary *audio = [m[@"audio"] isKindOfClass:[NSDictionary class]] ? [m[@"audio"] mutableCopy] : nil;
+        NSString *path = STR(audio[@"local_path"] ?: m[@"local_path"]);
+        if (path.length) { [[NSFileManager defaultManager] removeItemAtPath:path error:nil]; }
+        m[@"local_path"] = @"";
+        if (audio) { audio[@"local_path"] = @""; m[@"audio"] = audio; }
+        [[LGChatStore shared] save];
+        return;
+    }
 }
 
 - (void)storeChanged {
@@ -1258,15 +1289,20 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
 }
 
 - (void)reportReadReceipts {
+    if (!self.lgReceiptSent) { self.lgReceiptSent = [NSMutableSet set]; }
     NSMutableArray *ids = [NSMutableArray array];
     for (NSDictionary *m in [self.messages reverseObjectEnumerator]) {
         if (ids.count >= 80) { break; }
         if ([m[@"from"] integerValue] == [LGMeId() integerValue]) { continue; }
         if ([m[@"recalled"] boolValue]) { continue; }
         NSString *mid = STR(m[@"id"]);
-        if (mid.length && ![mid hasPrefix:@"local-"]) { [ids addObject:mid]; }
+        if (!mid.length || [mid hasPrefix:@"local-"]) { continue; }
+        if ([self.lgReceiptSent containsObject:mid]) { continue; }
+        [ids addObject:mid];
     }
     if (!ids.count) { return; }
+    /* 服务端 /read 收到 ids 才给发送方推 read；每条只报一次，别把对面刷爆 */
+    [self.lgReceiptSent addObjectsFromArray:ids];
     [LGAPI post:@"/read" body:@{@"ids": ids} completion:^(NSDictionary *json, NSError *error) { }];
 }
 
@@ -3375,7 +3411,14 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.metaLabel.text = meta;
     cell.metaLabel.textAlignment = mine ? NSTextAlignmentRight : NSTextAlignmentLeft;
     cell.metaLabel.frame = CGRectMake(mine ? (width - rightPad - metaWidth) : x, bubbleY + bubbleH + 3, metaWidth, 12);
-    if (mine) { [self lgLayoutReadBar:cell message:message width:width rightPad:rightPad bubbleY:bubbleY bubbleH:bubbleH]; }
+    if (mine) {
+        [self lgLayoutReadBar:cell message:message width:width rightPad:rightPad bubbleY:bubbleY bubbleH:bubbleH];
+        NSDictionary *readMsg = message;
+        __weak typeof(self) weakSelfRead = self;
+        cell.onReadTap = ^{ [weakSelfRead lgShowReadStatus:readMsg]; };
+    } else {
+        cell.onReadTap = nil;
+    }
     __weak typeof(self) weakSelfPat = self;
     cell.onPat = ^{ [weakSelfPat patAtIndex:indexPath.row]; };
     BOOL imageMsg = [type isEqualToString:@"image"];
@@ -3572,6 +3615,71 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
 
 #pragma mark - 已读回执（头像行）
 
+/** read_by 可能是 [uid,uid]，也可能是 {"12":true}，统一成数组 */
+static NSArray *LGReadByList(NSDictionary *m) {
+    id raw = m[@"read_by"];
+    if ([raw isKindOfClass:[NSArray class]]) { return raw; }
+    if ([raw isKindOfClass:[NSDictionary class]]) { return [raw allKeys]; }
+    if (raw) { return @[raw]; }
+    return @[];
+}
+
+/** 点已读头像行：谁读了、谁没读（自绘卡片，不走系统弹窗） */
+- (void)lgShowReadStatus:(NSDictionary *)m {
+    NSInteger meId = [LGMeId() integerValue];
+    NSMutableSet *readSet = [NSMutableSet set];
+    NSMutableArray *readNames = [NSMutableArray array];
+    NSArray *readers = [m[@"readers"] isKindOfClass:[NSArray class]] ? m[@"readers"] : @[];
+    for (id r in readers) {
+        if (![r isKindOfClass:[NSDictionary class]]) { continue; }
+        NSInteger u = [r[@"uid"] integerValue];
+        if (u <= 0 || u == meId) { continue; }
+        [readSet addObject:@(u)];
+        NSString *nm = STR(r[@"name"]);
+        [readNames addObject:nm.length ? nm : [self lgDisplayNameOfUid:u]];
+    }
+    if (!readers.count) {
+        for (id one in LGReadByList(m)) {
+            NSInteger u = [one respondsToSelector:@selector(integerValue)] ? [one integerValue] : [STR(one) integerValue];
+            if (u <= 0 || u == meId || [readSet containsObject:@(u)]) { continue; }
+            [readSet addObject:@(u)];
+            [readNames addObject:[self lgDisplayNameOfUid:u]];
+        }
+    }
+    NSMutableArray *unreadNames = [NSMutableArray array];
+    for (NSDictionary *x in [self lgMemberList]) {
+        if (![x isKindOfClass:[NSDictionary class]]) { continue; }
+        NSInteger u = [x[@"uid"] integerValue] ?: [x[@"id"] integerValue];
+        if (u <= 0 || u == meId || [readSet containsObject:@(u)]) { continue; }
+        [unreadNames addObject:[self lgDisplayNameOfUid:u]];
+    }
+    [LGReadStatusCard showInView:(self.view.window ?: self.view)
+                           title:@"这条消息的已读情况"
+                       readNames:readNames
+                     unreadNames:unreadNames];
+}
+
+- (NSArray *)lgMemberList {
+    NSDictionary *g = LGGroupCached([[[self conv] objectForKey:@"gid"] integerValue]);
+    return [g[@"members"] isKindOfClass:[NSArray class]] ? g[@"members"] : @[];
+}
+
+- (NSString *)lgDisplayNameOfUid:(NSInteger)uid {
+    for (NSDictionary *x in [self lgMemberList]) {
+        if (![x isKindOfClass:[NSDictionary class]]) { continue; }
+        NSInteger xid = [x[@"uid"] integerValue] ?: [x[@"id"] integerValue];
+        if (xid != uid) { continue; }
+        NSString *nm = STR(x[@"name"]);
+        if (nm.length) { return nm; }
+        nm = STR(x[@"nickname"]);
+        if (nm.length) { return nm; }
+    }
+    NSDictionary *person = [LGChatStore shared].people[[NSString stringWithFormat:@"%ld", (long)uid]];
+    NSString *name = STR(person[@"name"]);
+    if (name.length) { return name; }
+    return [NSString stringWithFormat:@"用户%ld", (long)uid];
+}
+
 /** 群聊：已读人头像一排，成员全读完补「全部已读」；私聊：对方头像 + 已读 */
 - (void)lgLayoutReadBar:(ChatCell *)cell message:(NSDictionary *)message width:(CGFloat)w
                rightPad:(CGFloat)rightPad bubbleY:(CGFloat)bubbleY bubbleH:(CGFloat)bubbleH {
@@ -3581,7 +3689,10 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     bar.hidden = YES;
 
     NSArray *readers = [message[@"readers"] isKindOfClass:[NSArray class]] ? message[@"readers"] : @[];
-    BOOL isRead = [message[@"read"] boolValue] || readers.count > 0 || [message[@"read_count"] integerValue] > 0;
+    /* 服务端实际下发的是 read_by（uid 数组），readers 是兼容用的另一套字段 */
+    NSArray *byList = LGReadByList(message);
+    BOOL isRead = [message[@"read"] boolValue] || readers.count > 0 || byList.count > 0
+        || [message[@"read_count"] integerValue] > 0;
     if (!isRead) { return; }
 
     BOOL group = [self isGroup];
@@ -3591,6 +3702,12 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
         if (![r isKindOfClass:[NSDictionary class]]) { continue; }
         NSInteger u = [r[@"uid"] integerValue];
         if (u > 0 && u != meId) { [uids addObject:@(u)]; }
+    }
+    if (!uids.count) {
+        for (id one in byList) {
+            NSInteger u = [one respondsToSelector:@selector(integerValue)] ? [one integerValue] : [STR(one) integerValue];
+            if (u > 0 && u != meId && ![uids containsObject:@(u)]) { [uids addObject:@(u)]; }
+        }
     }
     if (!uids.count && !group && self.peerUid > 0) { [uids addObject:@(self.peerUid)]; }
 
@@ -3606,7 +3723,7 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     if (show > 0) { cx -= overlap; cx += sz; }
 
     NSString *caption = @"";
-    if (uids.count > 0 && [self lgAllReadInGroup:message count:(NSInteger)readers.count]) { caption = @"全部已读"; }
+    if (uids.count > 0 && [self lgAllReadInGroup:message count:(NSInteger)uids.count]) { caption = @"全部已读"; }
     else if (uids.count == 0 && !group) { caption = @"已读"; }
     else if (uids.count == 0 && group) {
         NSInteger rc = [message[@"read_count"] integerValue];

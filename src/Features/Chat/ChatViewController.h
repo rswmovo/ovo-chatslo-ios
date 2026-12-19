@@ -57,5 +57,9 @@
 @property (nonatomic, assign) NSInteger firstUnreadRow;
 @property (nonatomic, strong) NSString *readAnchorId;
 @property (nonatomic, assign) NSInteger lgWindowSize;
+/** 正在播放的语音消息 id：撤回时要停播 */
+@property (nonatomic, copy) NSString *playingMessageId;
+/** 已上报过 /read 的消息 id，避免重复上报把对面刷爆 */
+@property (nonatomic, strong) NSMutableSet *lgReceiptSent;
 - (instancetype)initWithKey:(NSString *)key;
 @end
