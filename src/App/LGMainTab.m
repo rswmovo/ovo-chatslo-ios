@@ -463,33 +463,6 @@ UIImage *LGIconImage(NSString *symbol, CGFloat size) {
     return self;
 }
 
-- (void)lgApplyMinimalStyle {
-    /* 旧聊那种简约：整宽白条贴底，圆角阴影全都不要，只留一条分割线 */
-    self.layer.cornerRadius = 0;
-    self.layer.cornerCurve = kCACornerCurveCircular;
-    self.layer.shadowOpacity = 0;
-    self.layer.shadowRadius = 0;
-    self.layer.masksToBounds = YES;
-    self.backgroundColor = LGAdaptive([UIColor colorWithWhite:1.0 alpha:1.0],
-                                      [UIColor colorWithRed:0.086 green:0.082 blue:0.098 alpha:1.0]);
-    if (self.blurView) { self.blurView.hidden = YES; }
-    if (self.glassHost) { self.glassHost.hidden = YES; }
-    if (self.indicator) {
-        self.indicator.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.08];
-        self.indicator.layer.cornerRadius = 8;
-        self.indicator.layer.cornerCurve = kCACornerCurveCircular;
-    }
-    UIView *line = [self viewWithTag:991];
-    if (!line) {
-        line = [[UIView alloc] initWithFrame:CGRectZero];
-        line.tag = 991;
-        line.userInteractionEnabled = NO;
-        line.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.22];
-        [self addSubview:line];
-    }
-    line.frame = CGRectMake(0, 0, self.bounds.size.width, 0.5);
-}
-
 - (void)lgApplyStyle:(NSInteger)style {
     @try {
     if (!self.commonEffect) {

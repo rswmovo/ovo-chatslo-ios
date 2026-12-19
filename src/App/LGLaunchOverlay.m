@@ -289,10 +289,7 @@
     } else {
         self.bar.frame = CGRectMake(16, h - self.view.safeAreaInsets.bottom - 78, w - 32, 66);
     }
-    /* 简约风统一：贴底、整宽、56 高（含安全区），风格参数只留配色 */
-    self.bar.frame = CGRectMake(0, h - self.view.safeAreaInsets.bottom - 56, w, 56 + self.view.safeAreaInsets.bottom);
     [self.bar lgApplyStyle:barStyle];
-    [self.bar lgApplyMinimalStyle];
     if (self.current == (UIViewController *)self.chatNav || self.current == (UIViewController *)self.meNav ||
         self.current == (UIViewController *)self.contactsNav) {
         self.current.view.frame = self.container.bounds;
