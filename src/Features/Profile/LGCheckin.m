@@ -36,58 +36,46 @@ static UIColor *LGBronzeDeep(void) { return [UIColor colorWithRed:0.635 green:0.
 
     /* ── 签到卡 ── */
     UIView *hero = [[UIView alloc] initWithFrame:CGRectMake(16, y, cardW, 178)];
-    hero.layer.cornerRadius = 24;
+    hero.backgroundColor = LGAdaptive([UIColor whiteColor], [UIColor colorWithWhite:0.12 alpha:1]);
+    hero.layer.cornerRadius = 22;
     hero.layer.cornerCurve = kCACornerCurveContinuous;
-    hero.clipsToBounds = YES;
     [scroll addSubview:hero];
-
-    CAGradientLayer *grad = [CAGradientLayer layer];
-    grad.frame = hero.bounds;
-    grad.colors = @[(id)M3Primary().CGColor, (id)LGCheckinDeepen(M3Primary(), 0.60).CGColor];
-    grad.startPoint = CGPointMake(0, 0);
-    grad.endPoint = CGPointMake(1, 1);
-    grad.cornerRadius = 24;
-    [hero.layer insertSublayer:grad atIndex:0];
 
     UIImageView *cal = [[UIImageView alloc] initWithFrame:CGRectMake(18, 18, 18, 18)];
     cal.image = [UIImage systemImageNamed:@"calendar"];
-    cal.tintColor = [UIColor whiteColor];
+    cal.tintColor = M3Primary();
     cal.contentMode = UIViewContentModeScaleAspectFit;
     [hero addSubview:cal];
-    UILabel *calLabel = LBL(CGRectMake(42, 17, 120, 20), @"签到日历", 12, UIFontWeightMedium,
-                            [[UIColor whiteColor] colorWithAlphaComponent:0.86]);
+    UILabel *calLabel = LBL(CGRectMake(42, 17, 120, 20), @"签到日历", 12, UIFontWeightMedium, M3Variant());
     [hero addSubview:calLabel];
 
     UIView *coinChip = [[UIView alloc] initWithFrame:CGRectMake(cardW - 108, 15, 92, 24)];
-    coinChip.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.22];
+    coinChip.backgroundColor = M3High();
     coinChip.layer.cornerRadius = 12;
     [hero addSubview:coinChip];
-    self.coinChipLabel = LBL(CGRectMake(0, 0, 92, 24), @"硬币 0", 11.5, UIFontWeightSemibold, [UIColor whiteColor]);
+    self.coinChipLabel = LBL(CGRectMake(0, 0, 92, 24), @"硬币 0", 11.5, UIFontWeightSemibold, M3Variant());
     self.coinChipLabel.textAlignment = NSTextAlignmentCenter;
     [coinChip addSubview:self.coinChipLabel];
 
-    self.bigStreakLabel = LBL(CGRectMake(18, 44, 140, 46), @"0", 40, UIFontWeightBold, [UIColor whiteColor]);
+    self.bigStreakLabel = LBL(CGRectMake(18, 44, 140, 46), @"0", 40, UIFontWeightBold, M3OnSurface());
     [hero addSubview:self.bigStreakLabel];
-    UILabel *unit = LBL(CGRectMake(96, 66, 120, 20), @"天连续签到", 12, UIFontWeightRegular,
-                        [[UIColor whiteColor] colorWithAlphaComponent:0.86]);
+    UILabel *unit = LBL(CGRectMake(96, 66, 120, 20), @"天连续签到", 12, UIFontWeightRegular, M3Variant());
     [hero addSubview:unit];
 
-    self.totalLabel = LBL(CGRectMake(18, 100, 120, 34), @"0", 17, UIFontWeightBold, [UIColor whiteColor]);
+    self.totalLabel = LBL(CGRectMake(18, 100, 120, 34), @"0", 17, UIFontWeightBold, M3OnSurface());
     [hero addSubview:self.totalLabel];
-    [hero addSubview:LBL(CGRectMake(18, 118, 120, 16), @"累计签到", 11, UIFontWeightRegular,
-                         [[UIColor whiteColor] colorWithAlphaComponent:0.82])];
-    self.bestLabel = LBL(CGRectMake(140, 100, 120, 34), @"0", 17, UIFontWeightBold, [UIColor whiteColor]);
+    [hero addSubview:LBL(CGRectMake(18, 118, 120, 16), @"累计签到", 11, UIFontWeightRegular, M3Variant())];
+    self.bestLabel = LBL(CGRectMake(140, 100, 120, 34), @"0", 17, UIFontWeightBold, M3OnSurface());
     [hero addSubview:self.bestLabel];
-    [hero addSubview:LBL(CGRectMake(140, 118, 120, 16), @"最长连续", 11, UIFontWeightRegular,
-                         [[UIColor whiteColor] colorWithAlphaComponent:0.82])];
+    [hero addSubview:LBL(CGRectMake(140, 118, 120, 16), @"最长连续", 11, UIFontWeightRegular, M3Variant())];
 
     self.checkButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.checkButton.frame = CGRectMake(18, 138, cardW - 36, 30);
-    self.checkButton.backgroundColor = [UIColor whiteColor];
+    self.checkButton.backgroundColor = M3Primary();
     self.checkButton.layer.cornerRadius = 15;
     self.checkButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [self.checkButton setTitle:@"立即签到 · 硬币 +1" forState:UIControlStateNormal];
-    [self.checkButton setTitleColor:M3Primary() forState:UIControlStateNormal];
+    [self.checkButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     [self.checkButton addTarget:self action:@selector(checkinTapped) forControlEvents:UIControlEventTouchUpInside];
     [hero addSubview:self.checkButton];
 
@@ -103,7 +91,7 @@ static UIColor *LGBronzeDeep(void) { return [UIColor colorWithRed:0.635 green:0.
 
     /* ── 领奖台 ── */
     UIView *podium = [[UIView alloc] initWithFrame:CGRectMake(16, y, cardW, 170)];
-    podium.backgroundColor = M3Container();
+    podium.backgroundColor = LGAdaptive([UIColor whiteColor], [UIColor colorWithWhite:0.12 alpha:1]);
     podium.layer.cornerRadius = 22;
     podium.layer.cornerCurve = kCACornerCurveContinuous;
     podium.clipsToBounds = YES;
@@ -144,7 +132,8 @@ static UIColor *LGBronzeDeep(void) { return [UIColor colorWithRed:0.635 green:0.
             BOOL done = [checkin[@"today"] boolValue];
             [self_.checkButton setTitle:(done ? @"今天已签到 · 硬币 +1 已到账" : @"立即签到 · 硬币 +1")
                                forState:UIControlStateNormal];
-            [self_.checkButton setTitleColor:(done ? M3Variant() : M3Primary()) forState:UIControlStateNormal];
+            [self_.checkButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+            self_.checkButton.backgroundColor = done ? [M3Primary() colorWithAlphaComponent:0.45] : M3Primary();
             BOOL inf = [json[@"infinite"] boolValue] || [LGMeId() integerValue] == 1;
             NSInteger coins = [checkin[@"coins"] integerValue] ?: [json[@"coins"] integerValue];
             self_.coinChipLabel.text = inf ? @"硬币 ∞" : [NSString stringWithFormat:@"硬币 %ld", (long)coins];
@@ -230,7 +219,7 @@ static UIColor *LGBronzeDeep(void) { return [UIColor colorWithRed:0.635 green:0.
     CGFloat stepH = 170 - stepY;
 
     UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake((width - av) / 2.0, avY, av, av)];
-    avatar.backgroundColor = M3Surface();
+    avatar.backgroundColor = M3High();
     avatar.layer.cornerRadius = av / 2.0;
     avatar.layer.borderWidth = 3;
     avatar.layer.borderColor = ring.CGColor;
@@ -293,7 +282,8 @@ static UIColor *LGBronzeDeep(void) { return [UIColor colorWithRed:0.635 green:0.
 - (UIView *)rankRow:(NSDictionary *)row place:(NSInteger)place width:(CGFloat)width {
     BOOL mine = [STR(row[@"id"]) isEqualToString:LGMeId()];
     UIView *box = [[UIView alloc] initWithFrame:CGRectMake(16, 0, width - 32, 64)];
-    box.backgroundColor = mine ? [M3Primary() colorWithAlphaComponent:0.12] : M3Container();
+    box.backgroundColor = mine ? [M3Primary() colorWithAlphaComponent:0.10]
+                               : LGAdaptive([UIColor whiteColor], [UIColor colorWithWhite:0.12 alpha:1]);
     box.layer.cornerRadius = 16;
     box.layer.cornerCurve = kCACornerCurveContinuous;
 
@@ -303,7 +293,7 @@ static UIColor *LGBronzeDeep(void) { return [UIColor colorWithRed:0.635 green:0.
     [box addSubview:num];
 
     UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake(38, 13, 38, 38)];
-    avatar.backgroundColor = M3Surface();
+    avatar.backgroundColor = M3High();
     avatar.layer.cornerRadius = 19;
     avatar.clipsToBounds = YES;
     avatar.contentMode = UIViewContentModeScaleAspectFill;

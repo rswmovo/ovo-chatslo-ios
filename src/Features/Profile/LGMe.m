@@ -358,26 +358,18 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
     CGFloat mw = self.view.bounds.size.width;
     CGFloat cardW = mw - 32;
     UIView *hero = [[UIView alloc] initWithFrame:CGRectMake(16, 104, cardW, 146)];
-    hero.layer.cornerRadius = 24;
+    hero.backgroundColor = LGAdaptive([UIColor whiteColor], [UIColor colorWithWhite:0.12 alpha:1]);
+    hero.layer.cornerRadius = 22;
     hero.layer.cornerCurve = kCACornerCurveContinuous;
-    hero.clipsToBounds = YES;
     [self.view addSubview:hero];
     hero.userInteractionEnabled = YES;
     [hero addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(profileEditTapped)]];
 
-    CAGradientLayer *heroGrad = [CAGradientLayer layer];
-    heroGrad.frame = hero.bounds;
-    heroGrad.colors = @[(id)M3Primary().CGColor, (id)LGDeepen(M3Primary(), 0.62).CGColor];
-    heroGrad.startPoint = CGPointMake(0, 0);
-    heroGrad.endPoint = CGPointMake(1, 1);
-    heroGrad.cornerRadius = 24;
-    [hero.layer insertSublayer:heroGrad atIndex:0];
-
     self.avatarView = [[UIImageView alloc] initWithFrame:CGRectMake(16, 22, 64, 64)];
-    self.avatarView.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.30];
+    self.avatarView.backgroundColor = M3High();
     self.avatarView.layer.cornerRadius = 32;
-    self.avatarView.layer.borderWidth = 2;
-    self.avatarView.layer.borderColor = [UIColor whiteColor].CGColor;
+    self.avatarView.layer.borderWidth = 1.5;
+    self.avatarView.layer.borderColor = [M3Variant() colorWithAlphaComponent:0.25].CGColor;
     self.avatarView.clipsToBounds = YES;
     self.avatarView.contentMode = UIViewContentModeScaleAspectFill;
     [hero addSubview:self.avatarView];
@@ -387,27 +379,26 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
     if (LGIsGuest()) { name = @"游客"; }
     else if (!name.length) { name = @"我"; }
     UILabel *initial = LBL(self.avatarView.bounds, name.length ? [name substringToIndex:1] : @"?",
-                           26, UIFontWeightBold, [UIColor whiteColor]);
+                           26, UIFontWeightBold, M3Primary());
     initial.textAlignment = NSTextAlignmentCenter;
     initial.tag = 700;
     [self.avatarView addSubview:initial];
 
-    self.nameLabel = LBL(CGRectMake(92, 24, cardW - 130, 26), name, 20, UIFontWeightBold, [UIColor whiteColor]);
+    self.nameLabel = LBL(CGRectMake(92, 24, cardW - 130, 26), name, 20, UIFontWeightBold, M3OnSurface());
     [hero addSubview:self.nameLabel];
 
     /* 简介：一行，没有就写「这个人很安静」 */
-    self.signLabel = LBL(CGRectMake(92, 52, cardW - 130, 18), @"这个人很安静", 11.5, UIFontWeightRegular,
-                         [[UIColor whiteColor] colorWithAlphaComponent:0.82]);
+    self.signLabel = LBL(CGRectMake(92, 52, cardW - 130, 18), @"这个人很安静", 11.5, UIFontWeightRegular, M3Variant());
     self.signLabel.numberOfLines = 1;
     [hero addSubview:self.signLabel];
 
     UIView *uidChip = [[UIView alloc] initWithFrame:CGRectMake(92, 78, 78, 21)];
-    uidChip.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.22];
+    uidChip.backgroundColor = M3High();
     uidChip.layer.cornerRadius = 10.5;
     [hero addSubview:uidChip];
     self.idLabel = LBL(CGRectMake(0, 0, 78, 21),
                        [NSString stringWithFormat:@"UID %@", STR(user[@"id"])], 10.5, UIFontWeightSemibold,
-                       [UIColor whiteColor]);
+                       M3Variant());
     self.idLabel.textAlignment = NSTextAlignmentCenter;
     [uidChip addSubview:self.idLabel];
 
@@ -423,7 +414,7 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
 
     UIImageView *chev = [[UIImageView alloc] initWithFrame:CGRectMake(cardW - 36, 63, 20, 20)];
     chev.image = [UIImage systemImageNamed:@"chevron.right"];
-    chev.tintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.7];
+    chev.tintColor = M3Variant();
     chev.contentMode = UIViewContentModeScaleAspectFit;
     [hero addSubview:chev];
 
@@ -434,25 +425,24 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
 
     /* ── 数据三宫格 ── */
     UIView *statCard = [[UIView alloc] initWithFrame:CGRectMake(16, 296, cardW, 72)];
-    statCard.backgroundColor = M3Container();
+    statCard.backgroundColor = LGAdaptive([UIColor whiteColor], [UIColor colorWithWhite:0.12 alpha:1]);
     statCard.layer.cornerRadius = 20;
     statCard.layer.cornerCurve = kCACornerCurveContinuous;
     [self.view addSubview:statCard];
     statCard.userInteractionEnabled = YES;
     [statCard addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(checkinCardTapped)]];
 
-    NSArray *titles = @[@"积分", @"连续签到", @"累计签到"];
-    self.coinsValueLabel = LBL(CGRectZero, @"——", 18, UIFontWeightBold, M3OnSurface());
-    self.streakValueLabel = LBL(CGRectZero, @"0", 18, UIFontWeightBold, M3OnSurface());
-    self.totalValueLabel = LBL(CGRectZero, @"0", 18, UIFontWeightBold, M3OnSurface());
-    NSArray *values = @[self.coinsValueLabel, self.streakValueLabel, self.totalValueLabel];
-    CGFloat cellW = cardW / 3.0;
-    for (NSInteger i = 0; i < 3; i++) {
+    NSArray *titles = @[@"连续签到", @"累计签到"];
+    self.streakValueLabel = LBL(CGRectZero, @"0", 20, UIFontWeightBold, M3OnSurface());
+    self.totalValueLabel = LBL(CGRectZero, @"0", 20, UIFontWeightBold, M3OnSurface());
+    NSArray *values = @[self.streakValueLabel, self.totalValueLabel];
+    CGFloat cellW = cardW / 2.0;
+    for (NSInteger i = 0; i < 2; i++) {
         UILabel *v = values[i];
-        v.frame = CGRectMake(cellW * i, 12, cellW, 24);
+        v.frame = CGRectMake(cellW * i, 12, cellW, 26);
         v.textAlignment = NSTextAlignmentCenter;
         [statCard addSubview:v];
-        UILabel *t = LBL(CGRectMake(cellW * i, 40, cellW, 16), titles[i], 10.5, UIFontWeightRegular, M3Variant());
+        UILabel *t = LBL(CGRectMake(cellW * i, 42, cellW, 16), titles[i], 10.5, UIFontWeightRegular, M3Variant());
         t.textAlignment = NSTextAlignmentCenter;
         [statCard addSubview:t];
         if (i > 0) {
@@ -531,7 +521,6 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
         LGCacheMeCoins([json[@"coins"] integerValue], inf);
         self_.coinBar.coins = [json[@"coins"] integerValue];
         self_.coinBar.infinite = inf;
-        self_.coinsValueLabel.text = inf ? @"∞" : [NSString stringWithFormat:@"%ld", (long)[json[@"coins"] integerValue]];
     }];
     [LGAPI get:@"/checkin_my" completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
@@ -643,7 +632,7 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
             cardTop = y;
             cardH = 0;
             card = [[UIView alloc] initWithFrame:CGRectMake(16, cardTop, cardW, 0)];
-            card.backgroundColor = M3Container();
+            card.backgroundColor = LGAdaptive([UIColor whiteColor], [UIColor colorWithWhite:0.12 alpha:1]);
             card.layer.cornerRadius = 20;
             card.layer.cornerCurve = kCACornerCurveContinuous;
             card.clipsToBounds = YES;
@@ -720,6 +709,16 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
     Class pageClass = NSClassFromString(cls);
     if (!pageClass) { LGToast(@"这个功能暂不可用"); return; }
     UIViewController *page = [[pageClass alloc] init];
+    [self.navigationController pushViewController:page animated:YES];
+}
+
+- (void)profileEditTapped {
+    ProfileEditViewController *page = [[ProfileEditViewController alloc] init];
+    [self.navigationController pushViewController:page animated:YES];
+}
+
+- (void)checkinCardTapped {
+    CheckinViewController *page = [[CheckinViewController alloc] init];
     [self.navigationController pushViewController:page animated:YES];
 }
 
