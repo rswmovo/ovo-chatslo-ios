@@ -14237,12 +14237,7 @@ static void LGWarmupSocial(void) {
 }
 
 - (void)moreTapped {
-    NSInteger gidValue = [[self conv][@"gid"] integerValue];
-    if (gidValue > 0) {
-        GroupInfoViewController *page = [[GroupInfoViewController alloc] initWithGid:gidValue];
-        [self.navigationController pushViewController:page animated:YES];
-        return;
-    }
+    /* 群和单聊统一进「聊天设置」：群里首行就是群资料，聊天背景/免打扰/置顶都在这一页 */
     ChatSettingsViewController *page = [[ChatSettingsViewController alloc] initWithKey:self.convKey];
     [self.navigationController pushViewController:page animated:YES];
 }
