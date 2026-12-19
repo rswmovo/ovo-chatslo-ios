@@ -27,6 +27,8 @@
 @property (nonatomic, copy) void (^onImageEmoji)(NSString *emoji);
 @property (nonatomic, copy) void (^onImageReply)(void);
 @property (nonatomic, copy) void (^onPat)(void);
+/** 点已读回执：看谁读了、谁没读 */
+@property (nonatomic, copy) void (^onReadTap)(void);
 @property (nonatomic, copy) void (^onQuoteTap)(NSString *messageId);
 @property (nonatomic, copy) void (^onSwipeQuote)(void);
 @property (nonatomic, copy) void (^onAvatarTap)(void);

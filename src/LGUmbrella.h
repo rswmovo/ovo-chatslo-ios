@@ -36,6 +36,7 @@
 #import "Features/Group/LGSharePickerViewController.h"
 #import "Shared/LGContactCardPickerViewController.h"
 #import "Core/LGChatBackground.h"
+#import "Features/Chat/LGReadStatusCard.h"
 #import "Core/LGSession.h"
 #import "Core/LGAccountStore.h"
 #import "Core/LGAntiBot.h"

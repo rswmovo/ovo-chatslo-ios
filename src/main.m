@@ -9993,7 +9993,15 @@ static dispatch_queue_t LGSaveQueue(void) {
         for (NSMutableDictionary *m in list) {
             if (![STR(m[@"id"]) isEqualToString:mid]) { continue; }
             if ([type isEqualToString:@"read"]) {
-                if ([event[@"by"] integerValue] != [LGMeId() integerValue]) { m[@"read"] = @YES; }
+                NSInteger byUid = [event[@"by"] integerValue];
+                if (byUid && byUid != [LGMeId() integerValue]) {
+                    m[@"read"] = @YES;
+                    NSMutableArray *rb = [m[@"read_by"] isKindOfClass:[NSArray class]] ? [m[@"read_by"] mutableCopy] : [NSMutableArray array];
+                    BOOL have = NO;
+                    for (id x in rb) { if ([x integerValue] == byUid) { have = YES; break; } }
+                    if (!have) { [rb addObject:@(byUid)]; }
+                    m[@"read_by"] = rb;
+                }
                 if (event[@"count"]) { m[@"read_count"] = event[@"count"]; }
             } else if ([type isEqualToString:@"edit"]) {
                 if (event[@"content"]) { m[@"content"] = event[@"content"]; }
@@ -12996,6 +13004,77 @@ static LGFilePickHelper *gFilePickHelper = nil;
     [self lgApplyChatBg];
 }
 
+#pragma mark - 已读回执
+
+- (BOOL)lgIsGroupChat { return [[self conv][@"gid"] integerValue] > 0; }
+
+- (NSArray *)lgGroupMembers {
+    NSString *gid = STR([self conv][@"gid"]);
+    if (!gid.length) { return @[]; }
+    NSDictionary *g = [LGChatStore shared].groups[gid];
+    return [g[@"members"] isKindOfClass:[NSArray class]] ? g[@"members"] : @[];
+}
+
+/* 兼容两种服务端字段：readers=[{uid,name}] 或 read_by=[uid] */
+- (NSArray<NSNumber *> *)lgReadersOf:(NSDictionary *)m {
+    NSMutableArray *out = [NSMutableArray array];
+    NSArray *direct = [m[@"readers"] isKindOfClass:[NSArray class]] ? m[@"readers"] : nil;
+    if (direct.count) {
+        for (id one in direct) {
+            NSInteger u = 0;
+            if ([one isKindOfClass:[NSDictionary class]]) { u = [one[@"uid"] integerValue]; }
+            else if ([one respondsToSelector:@selector(integerValue)]) { u = [one integerValue]; }
+            if (u > 0 && u != [LGMeId() integerValue]) { [out addObject:@(u)]; }
+        }
+        return out;
+    }
+    NSArray *by = [m[@"read_by"] isKindOfClass:[NSArray class]] ? m[@"read_by"] : @[];
+    for (id one in by) {
+        NSInteger u = [one integerValue];
+        if (u > 0 && u != [LGMeId() integerValue]) { [out addObject:@(u)]; }
+    }
+    return out;
+}
+
+- (NSString *)lgNameForUid:(NSInteger)uid members:(NSArray *)members {
+    for (NSDictionary *x in members) {
+        if (![x isKindOfClass:[NSDictionary class]]) { continue; }
+        NSInteger xid = [x[@"id"] integerValue] ?: [x[@"uid"] integerValue];
+        if (xid != uid) { continue; }
+        NSString *nm = STR(x[@"name"]);
+        if (nm.length) { return nm; }
+        nm = STR(x[@"nickname"]);
+        if (nm.length) { return nm; }
+    }
+    NSDictionary *person = [LGChatStore shared].people[STR(@(uid))];
+    NSString *nm = STR(person[@"name"]);
+    if (nm.length) { return nm; }
+    return [NSString stringWithFormat:@"用户%ld", (long)uid];
+}
+
+- (void)lgShowReadStatus:(NSDictionary *)m {
+    NSArray<NSNumber *> *readers = [self lgReadersOf:m];
+    NSArray *members = [self lgGroupMembers];
+    NSMutableSet *readSet = [NSMutableSet set];
+    NSMutableArray *readNames = [NSMutableArray array];
+    for (NSNumber *u in readers) {
+        [readSet addObject:u];
+        [readNames addObject:[self lgNameForUid:u.integerValue members:members]];
+    }
+    NSMutableArray *unreadNames = [NSMutableArray array];
+    for (NSDictionary *x in members) {
+        if (![x isKindOfClass:[NSDictionary class]]) { continue; }
+        NSInteger uid = [x[@"id"] integerValue] ?: [x[@"uid"] integerValue];
+        if (uid <= 0 || uid == [LGMeId() integerValue]) { continue; }
+        if ([readSet containsObject:@(uid)]) { continue; }
+        [unreadNames addObject:[self lgNameForUid:uid members:members]];
+    }
+    [LGReadStatusCard showInView:(self.view.window ?: self.view)
+                           title:@"这条消息的已读情况"
+                       readNames:readNames
+                     unreadNames:unreadNames];
+}
+
 #pragma mark - 聊天背景（磨砂）
 
 /* 背景图垫在最底层，顶栏和输入栏压一层半透明，消息本身仍清楚 */
@@ -15906,9 +15985,17 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     if ([message[@"failed"] boolValue]) { meta = STR(message[@"metatext"]).length ? STR(message[@"metatext"]) : @"发送失败"; }
     if ([message[@"edited"] boolValue]) { meta = [meta stringByAppendingString:@" · 已修改"]; }
     if (mine) {
-        if ([message[@"read"] boolValue]) { meta = [meta stringByAppendingString:@" · 已读"]; }
-        else if ([message[@"read_count"] integerValue] > 0) {
-            meta = [meta stringByAppendingString:[NSString stringWithFormat:@" · %ld人已读", (long)[message[@"read_count"] integerValue]]];
+        if ([self lgIsGroupChat]) {
+            NSUInteger rc = [self lgReadersOf:message].count;
+            if (rc == 0) { rc = (NSUInteger)[message[@"read_count"] integerValue]; }
+            if (rc > 0) {
+                NSArray *members = [self lgGroupMembers];
+                BOOL all = members.count > 1 && rc >= members.count - 1;
+                meta = [meta stringByAppendingString:all ? @" · 全部已读"
+                           : [NSString stringWithFormat:@" · %lu人已读", (unsigned long)rc]];
+            }
+        } else if ([message[@"read"] boolValue]) {
+            meta = [meta stringByAppendingString:@" · 已读"];
         }
     }
     CGFloat metaWidth = 190;
@@ -15917,6 +16004,8 @@ static NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
     cell.metaLabel.frame = CGRectMake(mine ? (width - rightPad - metaWidth) : x, bubbleY + bubbleH + 3, metaWidth, 12);
     __weak typeof(self) weakSelfPat = self;
     cell.onPat = ^{ [weakSelfPat patAtIndex:indexPath.row]; };
+    NSDictionary *readMsg = message;
+    cell.onReadTap = ^{ [weakSelfPat lgShowReadStatus:readMsg]; };
     BOOL imageMsg = [type isEqualToString:@"image"];
     if (imageMsg) {
         cell.replyBar.hidden = YES;

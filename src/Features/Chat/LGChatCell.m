@@ -683,6 +683,8 @@
     [self.bubble addSubview:self.mediaView];
 
     self.metaLabel = LBL(CGRectZero, @"", 10.5, UIFontWeightRegular, M3Variant());
+    self.metaLabel.userInteractionEnabled = YES;
+    [self.metaLabel addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(metaTapped)]];
     [self.contentView addSubview:self.metaLabel];
     self.readBar = [[UIView alloc] initWithFrame:CGRectZero];
     self.readBar.hidden = YES;
@@ -763,6 +765,10 @@
 
 - (void)patTapped {
     if (self.onPat) { self.onPat(); }
+}
+
+- (void)metaTapped {
+    if (self.onReadTap) { self.onReadTap(); }
 }
 
 - (void)quoteTapped {
