@@ -38,4 +38,14 @@ $LD -arch arm64 -platform_version ios 14.0 14.0 -o "$APP/LiquidGlass" $OBJ/*.o \
   -F "$SDK/System/Library/Frameworks" $FRAMEWORKS \
   -lSystem -lobjc -L "$SDK/usr/lib"
 
+cp Info.plist "$APP/Info.plist"
+cp Assets/*.png "$APP/" 2>/dev/null || true
+mkdir -p "$APP/Icons" "$APP/Kawaii"
+cp Assets/Icons/*.png "$APP/Icons/" 2>/dev/null || true
+cp Assets/Kawaii/*.png "$APP/Kawaii/" 2>/dev/null || true
+
 echo "链接完成：$(ls -lh "$APP/LiquidGlass" | awk '{print $5}')"
+VER=3.0.43
+rm -f "ovo-chatslo-${VER}.ipa"
+zip -qry "ovo-chatslo-${VER}.ipa" Payload
+echo "打包完成：ovo-chatslo-${VER}.ipa $(ls -lh "ovo-chatslo-${VER}.ipa" | awk '{print $5}')"

@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "LGForward.h"
+#import "Features/Settings/LGSettingKit.h"
 
-@interface FeatureHubViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
-@property (nonatomic, strong) UITableView *table;
+@interface FeatureHubViewController : LGSettingListController
 @end

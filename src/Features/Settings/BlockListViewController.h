@@ -1,9 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "LGForward.h"
+#import "LGSettingKit.h"
 
-@interface BlockListViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
-@property (nonatomic, strong) UITableView *table;
-@property (nonatomic, strong) NSArray *blocks;
-@property (nonatomic, strong) UILabel *emptyLabel;
+@interface BlockListViewController : LGSettingListController
 @end

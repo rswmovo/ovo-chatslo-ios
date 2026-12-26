@@ -1,28 +1,39 @@
 #import "LGUmbrella.h"
+#import "LGSettingKit.h"
 
 #pragma mark - 插件
 
 @implementation PluginsViewController
 
+- (NSString *)pageTitle { return LGT(@"插件广场"); }
+
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = M3Surface();
-    LGAddHeader(self, self, @"插件广场");
-    CGFloat w = self.view.bounds.size.width;
     self.mode = 0;
-    UISegmentedControl *segment = [[UISegmentedControl alloc] initWithItems:@[@"广场", @"我的"]];
-    segment.frame = CGRectMake(16, 100, 160, 32);
-    segment.selectedSegmentIndex = 0;
-    [segment addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];
-    [self.view addSubview:segment];
-    UIButton *upload = BTN(CGRectMake(w - 100, 100, 84, 32), @"上传插件", self, @selector(uploadTapped));
-    upload.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-    [self.view addSubview:upload];
-    self.table = LGAddTable(self, self, CGRectMake(0, 144, w, self.view.bounds.size.height - 144));
     [self loadMode];
 }
 
-- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+- (UIView *)headerAccessoryView {
+    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width - 32, 40)];
+    bar.backgroundColor = [UIColor clearColor];
+
+    UISegmentedControl *segment = [[UISegmentedControl alloc] initWithItems:@[@"广场", @"我的"]];
+    segment.frame = CGRectMake(0, 4, 150, 34);
+    segment.selectedSegmentIndex = self.mode;
+    [segment addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];
+    [bar addSubview:segment];
+
+    UIButton *upload = [UIButton buttonWithType:UIButtonTypeSystem];
+    upload.frame = CGRectMake(bar.bounds.size.width - 96, 4, 96, 34);
+    upload.backgroundColor = M3Primary();
+    upload.layer.cornerRadius = 17;
+    [upload setTitle:@"上传插件" forState:UIControlStateNormal];
+    [upload setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    upload.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [upload addTarget:self action:@selector(uploadTapped) forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:upload];
+    return bar;
+}
 
 - (void)segmentChanged:(UISegmentedControl *)sender {
     self.mode = sender.selectedSegmentIndex;
@@ -37,32 +48,48 @@
             typeof(self) self_ = weakSelf;
             if (!self_) { return; }
             self_.items = [json[@"plugins"] isKindOfClass:[NSArray class]] ? json[@"plugins"] : @[];
-            [self_.table reloadData];
+            [self_ refreshSections];
         });
     }];
 }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.items.count; }
-
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"plugin"];
-    if (!cell) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"plugin"];
-        cell.backgroundColor = [UIColor clearColor];
-        cell.textLabel.textColor = M3OnSurface();
-        cell.detailTextLabel.textColor = M3Variant();
+- (NSArray<LGSettingSection *> *)buildSections {
+    NSMutableArray *rows = [NSMutableArray array];
+    if (self.items.count == 0) {
+        [rows addObject:[LGSettingRow title:(self.mode == 0 ? @"广场还没有插件" : @"你还没上传过插件")
+                                        sub:@"点右上角上传插件试一下"
+                                     symbol:@"puzzlepiece.extension"
+                                       tint:M3Variant()
+                                        acc:LGSettingAccessoryNone]];
+    } else {
+        for (NSDictionary *row in self.items) {
+            if (![row isKindOfClass:[NSDictionary class]]) continue;
+            NSString *author = STR(row[@"author"]);
+            NSString *ver = STR(row[@"version"]);
+            NSString *desc = STR(row[@"desc"]);
+            NSMutableArray *bits = [NSMutableArray array];
+            if (author.length) [bits addObject:author];
+            if (ver.length) [bits addObject:[NSString stringWithFormat:@"v%@", ver]];
+            if (desc.length) [bits addObject:desc];
+            LGSettingRow *r = [LGSettingRow title:STR(row[@"name"]).length ? STR(row[@"name"]) : @"未命名插件"
+                                             sub:[bits componentsJoinedByString:@" · "]
+                                          symbol:@"puzzlepiece.extension.fill"
+                                            tint:M3Primary()
+                                             acc:LGSettingAccessoryChevron];
+            r.userInfo = row;
+            __weak typeof(self) weakSelf = self;
+            r.onTap = ^(LGSettingRow *rr) { [weakSelf showActionsFor:(NSDictionary *)rr.userInfo]; };
+            [rows addObject:r];
+        }
     }
-    NSDictionary *row = self.items[indexPath.row];
-    cell.textLabel.text = STR(row[@"name"]);
-    cell.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · v%@ · %@", STR(row[@"author"]), STR(row[@"version"]), STR(row[@"desc"])];
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:11];
-    return cell;
+    NSString *head = self.mode == 0 ? @"广场" : @"我上传的";
+    LGSettingSection *sec = [LGSettingSection title:head rows:rows];
+    sec.footer = self.mode == 0 ? @"点一行查看下载代码与反馈。" : @"点一行可以下载、反馈或删除。";
+    return @[sec];
 }
 
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NSDictionary *row = self.items[indexPath.row];
+- (void)showActionsFor:(NSDictionary *)row {
+    if (![row isKindOfClass:[NSDictionary class]]) return;
     NSString *pid = STR(row[@"pid"] ?: row[@"id"]);
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:STR(row[@"name"]) message:STR(row[@"desc"]) preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
@@ -89,6 +116,8 @@
         }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
     [self presentViewController:sheet animated:YES completion:nil];
 }
 

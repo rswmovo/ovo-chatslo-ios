@@ -1,9 +1,9 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "LGForward.h"
+#import "LGSettingKit.h"
 
-@interface PluginsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
-@property (nonatomic, strong) UITableView *table;
+@interface PluginsViewController : LGSettingListController
 @property (nonatomic, strong) NSArray *items;
 @property (nonatomic, assign) NSInteger mode;
 @end

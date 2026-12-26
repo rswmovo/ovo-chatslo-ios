@@ -1,19 +1,11 @@
 #import "LGUmbrella.h"
+#import "LGSettingKit.h"
 
 #pragma mark - 语言选择
 
 @implementation LanguageViewController
 
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = M3Surface();
-    LGAddHeader(self, self, @"语言");
-    CGFloat w = self.view.bounds.size.width;
-    UITableView *table = LGAddTable(self, self, CGRectMake(0, 104, w, self.view.bounds.size.height - 104));
-    table.rowHeight = 64;
-}
-
-- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+- (NSString *)pageTitle { return LGT(@"语言"); }
 
 - (NSArray *)languageCodes {
     return @[@"zh-Hans", @"zh-Hant", @"en", @"ja", @"ko", @"fr", @"de", @"es", @"ru", @"ar"];
@@ -24,33 +16,34 @@
              @"Français", @"Deutsch", @"Español", @"Русский", @"العربية"];
 }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return 10; }
+- (NSArray<LGSettingSection *> *)buildSections {
+    NSArray *codes = [self languageCodes];
+    NSArray *names = [self languageNames];
+    NSString *current = LGLanguage();
 
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"lang"];
-    if (!cell) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"lang"];
-        cell.backgroundColor = M3Container();
-        cell.textLabel.textColor = M3OnSurface();
-        cell.detailTextLabel.textColor = M3Variant();
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSUInteger i = 0; i < codes.count; i++) {
+        NSString *code = codes[i];
+        BOOL on = [current isEqualToString:code];
+        LGSettingRow *row = [LGSettingRow title:names[i]
+                                           sub:code
+                                        symbol:@"globe"
+                                          tint:on ? M3Primary() : M3Variant()
+                                           acc:on ? LGSettingAccessoryCheck : LGSettingAccessoryNone];
+        __weak typeof(self) weakSelf = self;
+        row.onTap = ^(LGSettingRow *r) {
+            [[NSUserDefaults standardUserDefaults] setObject:code forKey:@"lg.lang"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            [weakSelf refreshSections];
+            LGRequestReload();
+            LGToast([NSString stringWithFormat:@"已切换到 %@", names[i]]);
+        };
+        [rows addObject:row];
     }
-    NSArray *codes = self.languageCodes;
-    NSArray *names = self.languageNames;
-    NSString *code = LGLanguage();
-    cell.textLabel.text = names[indexPath.row];
-    cell.detailTextLabel.text = codes[indexPath.row];
-    cell.accessoryType = [code isEqualToString:codes[indexPath.row]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
-    return cell;
-}
 
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    NSArray *codes = self.languageCodes;
-    NSString *code = codes[indexPath.row];
-    [[NSUserDefaults standardUserDefaults] setObject:code forKey:@"lg.lang"];
-    [[NSUserDefaults standardUserDefaults] synchronize];
-    [tableView reloadData];
-    LGRequestReload();
+    LGSettingSection *sec = [LGSettingSection title:@"界面语言" rows:rows];
+    sec.footer = @"界面文字会立即刷新；少数系统弹窗需要重启应用后才换成新语言。";
+    return @[sec];
 }
 
 @end

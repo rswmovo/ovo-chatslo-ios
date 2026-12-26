@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "LGForward.h"
+#import "LGSettingKit.h"
 
-@interface LanguageViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@interface LanguageViewController : LGSettingListController
 @end
