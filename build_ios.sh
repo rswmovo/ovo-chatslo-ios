@@ -1,5 +1,5 @@
 #!/bin/bash
-# iOS 构建：编译 Source 下全部模块 → 链接 → 打包 ipa
+# iOS 构建：编译 src 各模块 → 链接 → 打包 ipa
 set -e
 # 版本号只在这里改，构建时自动写进两个 Info.plist
 VER=${VER:-3.0.67}
