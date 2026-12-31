@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="Assets/Brand/banner-v3.png" alt="ovo-chatslo，原生 iOS 聊天客户端" width="100%">
-</p>
-
 <h1 align="center">ovo-chatslo</h1>
 
 <p align="center">
