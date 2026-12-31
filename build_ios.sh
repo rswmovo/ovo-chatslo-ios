@@ -1,11 +1,15 @@
 #!/bin/bash
-# iOS 构建：编译 src 下全部模块 → 链接 → 打包 ipa
+# iOS 构建：编译 Source 下全部模块 → 链接 → 打包 ipa
 set -e
+# 版本号只在这里改，构建时自动写进两个 Info.plist
+VER=${VER:-3.0.61}
+VCODE=${VCODE:-461}
 cd "$(dirname "$0")"
 
-ZIG=/home/user/Doubao/chats/11653067483933442/toolchain/zigpkg/ziglang/zig
-SDK=/home/user/Doubao/chats/11653067483933442/toolchain/sdks/repo/iPhoneOS14.5.sdk
-LD=/home/user/Doubao/chats/11653067483933442/toolchain/swift-5.10-RELEASE-ubuntu22.04/usr/bin/ld64.lld
+# 工具链用环境变量传入，脚本里不写死任何本机路径
+ZIG=${ZIG:-zig}
+SDK=${SDK:-$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)}
+LD=${LD:-ld64.lld}
 OBJ=build/obj
 APP=Payload/LiquidGlass.app
 
@@ -38,13 +42,18 @@ $LD -arch arm64 -platform_version ios 14.0 14.0 -o "$APP/LiquidGlass" $OBJ/*.o \
   -F "$SDK/System/Library/Frameworks" $FRAMEWORKS \
   -lSystem -lobjc -L "$SDK/usr/lib"
 
+# 版本号写进清单（根目录与 Payload 两份）
+for f in Info.plist "$APP/Info.plist"; do
+  [ -f "$f" ] || continue
+  sed -i "/CFBundleShortVersionString/{n;s|<string>.*</string>|<string>$VER</string>|}" "$f"
+  sed -i "/CFBundleVersion/{n;s|<string>.*</string>|<string>$VCODE</string>|}" "$f"
+done
 cp Info.plist "$APP/Info.plist"
 cp Assets/*.png "$APP/" 2>/dev/null || true
 mkdir -p "$APP/Kawaii"
 cp Assets/Kawaii/*.png "$APP/Kawaii/" 2>/dev/null || true
 
 echo "链接完成：$(ls -lh "$APP/LiquidGlass" | awk '{print $5}')"
-VER=3.0.61
 rm -f "ovo-chatslo-${VER}.ipa"
 zip -qry "ovo-chatslo-${VER}.ipa" Payload
 echo "打包完成：ovo-chatslo-${VER}.ipa $(ls -lh "ovo-chatslo-${VER}.ipa" | awk '{print $5}')"
