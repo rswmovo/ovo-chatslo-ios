@@ -205,6 +205,15 @@ BOOL LGForumFavToggle(NSDictionary *post) {
     self.timeLabel.frame = CGRectMake(58, 34, inner - 44, 14);
     self.timeLabel.text = LGForumTimeText(post[@"ts"]);
 
+    /* 点头像或名字进帖子主页 */
+    NSInteger authorUid = [post[@"uid"] integerValue];
+    for (UIView *hit in @[self.avatarView, self.nameLabel]) {
+        for (UIGestureRecognizer *old in [hit.gestureRecognizers copy]) { [hit removeGestureRecognizer:old]; }
+        hit.userInteractionEnabled = YES;
+        hit.tag = authorUid;
+        [hit addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:target action:@selector(forumAuthorTapped:)]];
+    }
+
     UIFont *bodyFont = [UIFont systemFontOfSize:14];
     CGFloat full = LGForumTextH(STR(post[@"text"]), inner, bodyFont, 0);
     CGFloat bodyH = expanded ? full : MIN(full, ceil(bodyFont.lineHeight * 6));

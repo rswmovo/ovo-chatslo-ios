@@ -104,6 +104,7 @@
 #import "Features/Friends/LGRequestsViewController.h"
 #import "Features/Forum/LGForumCoinSheet.h"
 #import "Features/Forum/LGForumCell.h"
+#import "Features/Forum/LGForumAccount.h"
 #import "Shared/LGForumFavViewController.h"
 #import "Shared/ForumViewController.h"
 #import "Shared/LGPhotoViewer.h"

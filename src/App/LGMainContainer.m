@@ -1,4 +1,5 @@
 #import "LGUmbrella.h"
+#import "ACore.h"
 
 #pragma mark - 主容器
 
@@ -99,7 +100,7 @@
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 4 : (NSInteger)self.friends.count;
+    return section == 0 ? 5 : (NSInteger)self.friends.count;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 34; }
@@ -126,16 +127,44 @@
         BOOL forumRow = indexPath.row == 0;
         BOOL reqRow = indexPath.row == 1;
         BOOL newYearRow = indexPath.row == 3;
+        BOOL aiRow = indexPath.row == 4;
         NSString *rowIcon = forumRow ? @"text.bubble.fill"
-                          : (reqRow ? @"person.badge.plus" : (newYearRow ? @"calendar" : @"bell.fill"));
-        UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(14, 18, 20, 20)];
-        icon.image = LGIconImage(rowIcon, 18);
-        icon.tintColor = M3Primary();
-        icon.contentMode = UIViewContentModeScaleAspectFit;
-        [card addSubview:icon];
-        NSString *rowTitle = forumRow ? @"论坛" : (reqRow ? @"好友请求" : (newYearRow ? @"跨年倒计时" : @"消息"));
-        UILabel *name = LBL(CGRectMake(44, 17, w - 160, 22), rowTitle, 15, UIFontWeightMedium, M3OnSurface());
+                          : (reqRow ? @"person.badge.plus"
+                          : (newYearRow ? @"calendar" : (aiRow ? @"sparkles" : @"bell.fill")));
+        if (aiRow) {
+            /* AI 用渐变徽标，不再是灰扑扑的小图标 */
+            UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(12, 9, 36, 36)];
+            badge.layer.cornerRadius = 13;
+            badge.layer.cornerCurve = kCACornerCurveContinuous;
+            badge.clipsToBounds = YES;
+            CAGradientLayer *g = [CAGradientLayer layer];
+            g.frame = badge.bounds;
+            g.colors = @[ (id)[UIColor colorWithRed:0.49 green:0.36 blue:0.96 alpha:1.0].CGColor,
+                          (id)[UIColor colorWithRed:0.26 green:0.64 blue:1.00 alpha:1.0].CGColor ];
+            g.startPoint = CGPointMake(0, 0);
+            g.endPoint = CGPointMake(1, 1);
+            [badge.layer addSublayer:g];
+            UIImageView *sp = [[UIImageView alloc] initWithFrame:CGRectMake(9, 9, 18, 18)];
+            sp.image = LGIconImage(@"sparkles", 18);
+            sp.tintColor = [UIColor whiteColor];
+            sp.contentMode = UIViewContentModeScaleAspectFit;
+            [badge addSubview:sp];
+            [card addSubview:badge];
+        } else {
+            UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(14, 18, 20, 20)];
+            icon.image = LGIconImage(rowIcon, 18);
+            icon.tintColor = M3Primary();
+            icon.contentMode = UIViewContentModeScaleAspectFit;
+            [card addSubview:icon];
+        }
+        NSString *rowTitle = forumRow ? @"论坛" : (reqRow ? @"好友请求" : (newYearRow ? @"跨年倒计时" : (aiRow ? @"AI" : @"消息")));
+        UILabel *name = LBL(aiRow ? CGRectMake(58, 11, w - 110, 20) : CGRectMake(44, 17, w - 160, 22),
+                            rowTitle, aiRow ? 16 : 15, aiRow ? UIFontWeightSemibold : UIFontWeightMedium, M3OnSurface());
         [card addSubview:name];
+        if (aiRow) {
+            UILabel *desc = LBL(CGRectMake(58, 30, w - 110, 16), @"小欧 · 聊天 / 发帖 / 改设置都能干", 11, UIFontWeightRegular, M3Variant());
+            [card addSubview:desc];
+        }
         if (newYearRow) {
             UILabel *tag = LBL(CGRectMake(w - 118, 17, 58, 22), @"2027", 11, UIFontWeightBold, [UIColor whiteColor]);
             tag.textAlignment = NSTextAlignmentCenter;
@@ -144,7 +173,7 @@
             tag.clipsToBounds = YES;
             [card addSubview:tag];
         }
-        if (!forumRow && !reqRow && !newYearRow && self.notifUnread > 0) {
+        if (!forumRow && !reqRow && !newYearRow && !aiRow && self.notifUnread > 0) {
             UILabel *badge = LBL(CGRectMake(w - 100, 19, 26, 18), [NSString stringWithFormat:@"%ld", (long)self.notifUnread],
                                  10.5, UIFontWeightSemibold, [UIColor whiteColor]);
             badge.textAlignment = NSTextAlignmentCenter;
@@ -191,6 +220,11 @@
         if (indexPath.row == 0) { if (self.onOpenForum) { self.onOpenForum(); } }
         else if (indexPath.row == 1) {
             [self.navigationController pushViewController:[[LGRequestsViewController alloc] init] animated:YES];
+        }
+        else if (indexPath.row == 4) {
+            AChatController *page = [[AChatController alloc] init];
+            page.embedded = YES;
+            [self.navigationController pushViewController:page animated:YES];
         }
         else if (indexPath.row == 3) {
             LGNewYearViewController *page = [[LGNewYearViewController alloc] init];

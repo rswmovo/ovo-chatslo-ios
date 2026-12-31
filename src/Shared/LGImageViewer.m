@@ -484,6 +484,12 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     [self presentViewController:nav animated:YES completion:nil];
 }
 
+- (void)forumAuthorTapped:(UITapGestureRecognizer *)sender {
+    NSInteger uid = sender.view.tag;
+    if (uid <= 0) { return; }
+    LGOpenForumHome(self, [NSString stringWithFormat:@"%ld", (long)uid]);
+}
+
 - (void)forumExpandTapped:(UIButton *)sender {
     NSNumber *key = @(sender.tag);
     if ([self.expandedIds containsObject:key]) { [self.expandedIds removeObject:key]; }
@@ -1601,6 +1607,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
             if (!self2) { return; }
             self2.sendButton.enabled = YES;
             if (error || [json[@"ok"] isEqual:@NO]) {
+                if (LGForumNeedAccountError(error)) { LGForumNeedAccount(self2, @"评论"); return; }
                 NSString *msg = error.localizedDescription ?: STR(json[@"error"]);
                 LGToast(msg.length ? msg : @"语音评论失败");
                 return;
@@ -1662,6 +1669,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         if (!self_) { return; }
         self_.sendButton.enabled = YES;
         if (error || [json[@"ok"] isEqual:@NO]) {
+            if (LGForumNeedAccountError(error)) { LGForumNeedAccount(self_, @"评论"); return; }
             NSString *msg = error.localizedDescription ?: STR(json[@"error"]);
             LGToast(msg.length ? msg : @"回复失败");
             return;
@@ -1965,6 +1973,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         self_.publishButton.enabled = YES;
         [self_.publishButton setTitle:@"发布帖子" forState:UIControlStateNormal];
         if (error || [json[@"ok"] isEqual:@NO]) {
+            if (LGForumNeedAccountError(error)) { LGForumNeedAccount(self_, @"发帖"); return; }
             LGToast(error.localizedDescription ?: STR(json[@"error"]));
             return;
         }

@@ -1,0 +1,24 @@
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import "LGForward.h"
+
+/* 帖子账户：论坛里独立显示的名字、头像、背景图、简介，跟聊天昵称分开 */
+
+@interface LGForumAccountVC : UIViewController <UITableViewDataSource, UITableViewDelegate>
+- (instancetype)initWithUid:(NSString *)uid;   /* nil 或空串 = 自己的主页 */
+@end
+
+@interface LGForumAccountEditVC : UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate, UITextFieldDelegate>
+@property (nonatomic, copy) void (^onSaved)(void);
+@end
+
+@interface LGAccountDeleteVC : UIViewController <UITextFieldDelegate>
+@property (nonatomic, copy) void (^onDeleted)(void);
+@end
+
+/* 服务端没建帖子账户时回 403「请先创建帖子账户再xxx」 */
+BOOL LGForumNeedAccountError(NSError *error);
+/* 弹「先创建帖子账户」并给去创建的入口 */
+void LGForumNeedAccount(UIViewController *host, NSString *actionName);
+/* 打开某个 uid 的帖子主页 */
+void LGOpenForumHome(UIViewController *from, NSString *uid);

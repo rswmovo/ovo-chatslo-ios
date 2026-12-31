@@ -604,13 +604,13 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
 
     NSArray *items = [self featureItems];
     NSDictionary *groupOf = @{
-        @"我的资料": @"账号", @"好友": @"账号", @"多账号管理": @"账号",
+        @"我的资料": @"账号", @"帖子主页": @"账号", @"好友": @"账号", @"多账号管理": @"账号",
         @"每日签到": @"互动", @"公告": @"互动", @"黑名单": @"互动",
         @"外观": @"外观与数据",
         @"吉伊卡哇音效": @"外观与数据", @"相册与存储空间": @"外观与数据",
         @"修改密码": @"安全与关于", @"绑定邮箱": @"安全与关于", @"应用锁": @"安全与关于",
         @"关于": @"更多", @"自动更新": @"更多",
-        @"退出登录": @"账号操作"
+        @"注销账号": @"账号操作", @"退出登录": @"账号操作"
     };
     CGFloat cardW = w - 32;
     CGFloat y = 10;
@@ -681,6 +681,7 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
 - (NSArray *)featureItems {
     NSMutableArray *items = [@[
         @{@"title": @"我的资料", @"desc": @"昵称、头像、签名", @"symbol": @"person.crop.circle", @"cls": @"ProfileEditViewController"},
+        @{@"title": @"帖子主页", @"desc": @"论坛里显示的名字、头像、背景图", @"symbol": @"person.text.rectangle", @"cls": @"LGForumAccountVC"},
         @{@"title": @"好友", @"desc": @"添加好友与新的好友请求", @"symbol": @"person.2.fill", @"cls": @"AddFriendViewController"},
         @{@"title": @"每日签到", @"desc": @"签到与排行榜", @"symbol": @"checkmark.seal", @"cls": @"CheckinViewController"},
         @{@"title": @"公告", @"desc": @"查看系统公告", @"symbol": @"megaphone", @"cls": @"AnnouncementViewController"},
@@ -695,6 +696,7 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
         @{@"title": @"应用锁", @"desc": @"Face ID / 设备密码解锁", @"symbol": @"lock.shield", @"cls": @"LGAppLockSettingsViewController"},
 
     ] mutableCopy];
+    [items addObject:@{@"title": @"注销账号", @"desc": @"永久删除账号，数据清空", @"symbol": @"person.crop.circle.badge.xmark", @"cls": @"LGAccountDeleteVC"}];
     [items addObject:@{@"title": @"退出登录", @"desc": @"退出当前账号", @"symbol": @"rectangle.portrait.and.arrow.right", @"cls": @""}];
     return items;
 }
@@ -704,6 +706,18 @@ static UIColor *LGDeepen(UIColor *color, CGFloat k) {
     NSInteger index = sender.tag;
     if (index < 0 || index >= (NSInteger)items.count) { return; }
     NSDictionary *item = items[index];
+    NSString *title = STR(item[@"title"]);
+    if ([title isEqualToString:@"帖子主页"]) {
+        LGForumAccountVC *page = [[LGForumAccountVC alloc] initWithUid:nil];
+        [self.navigationController pushViewController:page animated:YES];
+        return;
+    }
+    if ([title isEqualToString:@"注销账号"]) {
+        LGAccountDeleteVC *page = [[LGAccountDeleteVC alloc] init];
+        page.onDeleted = ^{ [self logoutTapped]; };
+        [self.navigationController pushViewController:page animated:YES];
+        return;
+    }
     NSString *cls = STR(item[@"cls"]);
     if (!cls.length) { [self logoutTapped]; return; }
     Class pageClass = NSClassFromString(cls);

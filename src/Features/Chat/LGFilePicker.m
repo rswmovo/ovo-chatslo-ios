@@ -3266,6 +3266,29 @@ NSAttributedString *LGChatTextBuild(NSDictionary *message, BOOL mine) {
             [LGMedia imageFor:url completion:^(UIImage *image) {
                 if (image) { weakCell.mediaView.image = image; }
             }];
+        } else if ([type isEqualToString:@"video"]) {
+            /* 视频没封面就自己从视频里抽一帧，别留一块黑 */
+            Class posterCls = NSClassFromString(@"LGVideoPoster");
+            NSString *vurl = AbsoluteURL(LGMediaURLField(message[@"video"]));
+            if (!vurl.length) {
+                NSString *lp = STR(message[@"local_media_path"]);
+                if (lp.length && [[NSFileManager defaultManager] fileExistsAtPath:lp]) { vurl = lp; }
+            }
+            if (vurl.length && posterCls) {
+                __weak ChatCell *weakCell = cell;
+                UIImage *hit = [posterCls performSelector:@selector(cachedPosterForURL:) withObject:vurl];
+                if (hit) { cell.mediaView.image = hit; }
+                else {
+                    SEL sel = @selector(posterForURL:completion:);
+                    IMP imp = [posterCls methodForSelector:sel];
+                    void (*fn)(id, SEL, NSString *, void (^)(UIImage *)) = (void *)imp;
+                    if (fn) {
+                        fn(posterCls, sel, vurl, ^(UIImage *img) {
+                            if (img) { weakCell.mediaView.image = img; }
+                        });
+                    }
+                }
+            }
         }
         if ([message[@"uploading"] boolValue]) {
             [cell showUploadRing:[message[@"upload_progress"] doubleValue]];
