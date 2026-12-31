@@ -132,23 +132,14 @@
                           : (reqRow ? @"person.badge.plus"
                           : (newYearRow ? @"calendar" : (aiRow ? @"sparkles" : @"bell.fill")));
         if (aiRow) {
-            /* AI 用渐变徽标，不再是灰扑扑的小图标 */
-            UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(12, 9, 36, 36)];
+            /* AI 用自带的头像图，深浅色下同一张 */
+            UIImageView *badge = [[UIImageView alloc] initWithFrame:CGRectMake(12, 9, 36, 36)];
+            badge.image = [UIImage imageNamed:@"ai-avatar"];
+            badge.contentMode = UIViewContentModeScaleAspectFit;
+            badge.backgroundColor = [M3Primary() colorWithAlphaComponent:0.10];
             badge.layer.cornerRadius = 13;
             badge.layer.cornerCurve = kCACornerCurveContinuous;
             badge.clipsToBounds = YES;
-            CAGradientLayer *g = [CAGradientLayer layer];
-            g.frame = badge.bounds;
-            g.colors = @[ (id)[UIColor colorWithRed:0.49 green:0.36 blue:0.96 alpha:1.0].CGColor,
-                          (id)[UIColor colorWithRed:0.26 green:0.64 blue:1.00 alpha:1.0].CGColor ];
-            g.startPoint = CGPointMake(0, 0);
-            g.endPoint = CGPointMake(1, 1);
-            [badge.layer addSublayer:g];
-            UIImageView *sp = [[UIImageView alloc] initWithFrame:CGRectMake(9, 9, 18, 18)];
-            sp.image = LGIconImage(@"sparkles", 18);
-            sp.tintColor = [UIColor whiteColor];
-            sp.contentMode = UIViewContentModeScaleAspectFit;
-            [badge addSubview:sp];
             [card addSubview:badge];
         } else {
             UIImageView *icon = [[UIImageView alloc] initWithFrame:CGRectMake(14, 18, 20, 20)];

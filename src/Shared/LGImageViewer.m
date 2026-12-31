@@ -298,6 +298,14 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     [favEntry addTarget:self action:@selector(favEntryTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:favEntry];
 
+    /* 收藏左边的本人主页入口 */
+    UIButton *homeEntry = [UIButton buttonWithType:UIButtonTypeSystem];
+    homeEntry.frame = CGRectMake(w - 152, 60, 40, 40);
+    [homeEntry setImage:[UIImage systemImageNamed:@"person.crop.circle"] forState:UIControlStateNormal];
+    homeEntry.tintColor = M3Primary();
+    [homeEntry addTarget:self action:@selector(forumHomeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:homeEntry];
+
     UIButton *search = [UIButton buttonWithType:UIButtonTypeSystem];
     search.frame = CGRectMake(w - 64, 60, 40, 40);
     [search setImage:[UIImage systemImageNamed:@"magnifyingglass"] forState:UIControlStateNormal];
@@ -369,6 +377,10 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         /* 列表是后加的，会盖住按钮，这里把它提回最上层 */
         [self.view bringSubviewToFront:fab];
     }
+}
+
+- (void)forumHomeTapped {
+    LGOpenForumHome(self, nil);
 }
 
 - (void)forumBackTapped { [self.navigationController popViewControllerAnimated:YES]; }

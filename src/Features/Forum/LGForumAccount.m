@@ -73,7 +73,11 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 
 - (instancetype)initWithUid:(NSString *)uid {
     self = [super init];
-    if (self) { _uid = uid.length ? [uid copy] : nil; }
+    if (self) {
+        NSString *mine = STR([LGSession user][@"id"]);
+        /* 传到自己的 uid 也当本人主页，自己不能关注自己 */
+        if (uid.length && !(mine.length && [uid isEqualToString:mine])) _uid = [uid copy];
+    }
     return self;
 }
 
@@ -316,7 +320,9 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
         return;
     }
     NSString *uid = _uid;
+    NSString *mine = STR([LGSession user][@"id"]);
     if (!uid.length) { return; }
+    if (mine.length && [uid isEqualToString:mine]) { LGToast(@"不能关注自己"); return; }
     _actionButton.enabled = NO;
     __weak typeof(self) weakSelf = self;
     [LGAPI post:@"/facc_follow" body:@{@"to": uid} completion:^(NSDictionary *json, NSError *error) {

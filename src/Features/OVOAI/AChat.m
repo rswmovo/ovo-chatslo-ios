@@ -637,9 +637,10 @@ static BOOL AFlagOn(NSString *k) {
 
 - (UIView *)buildEmpty {
     UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 300, 160)];
-    UIImageView *ic = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sparkles"]];
+    UIImage *aiFace = [UIImage imageNamed:@"ai-avatar"];
+    UIImageView *ic = [[UIImageView alloc] initWithImage:aiFace ?: [UIImage systemImageNamed:@"sparkles"]];
     ic.tintColor = [APrimary() colorWithAlphaComponent:0.7];
-    ic.contentMode = UIViewContentModeScaleAspectFit;
+    ic.contentMode = aiFace ? UIViewContentModeScaleAspectFit : UIViewContentModeScaleAspectFit;
     ic.frame = CGRectMake(0, 0, 44, 44);
     ic.center = CGPointMake(150, 34);
     [v addSubview:ic];
