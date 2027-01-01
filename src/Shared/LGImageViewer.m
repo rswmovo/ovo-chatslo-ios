@@ -196,11 +196,16 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     [super viewDidLoad];
     self.view.backgroundColor = M3Surface();
     CGFloat w = self.view.bounds.size.width;
-    UIButton *back = BTN(CGRectMake(10, 52, 40, 34), @"‹", self, @selector(backTapped));
-    back.titleLabel.font = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
-    [self.view addSubview:back];
-    [self.view addSubview:LBL(CGRectMake(56, 56, w - 76, 30), @"我的收藏", 20, UIFontWeightBold, M3OnSurface())];
-    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 100, w, self.view.bounds.size.height - 100) style:UITableViewStylePlain];
+    CGFloat top = 100;
+    if (!self.embedded) {
+        UIButton *back = BTN(CGRectMake(10, 52, 40, 34), @"‹", self, @selector(backTapped));
+        back.titleLabel.font = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
+        [self.view addSubview:back];
+        [self.view addSubview:LBL(CGRectMake(56, 56, w - 76, 30), @"我的收藏", 20, UIFontWeightBold, M3OnSurface())];
+    } else {
+        top = 8;
+    }
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, top, w, self.view.bounds.size.height - top) style:UITableViewStylePlain];
     self.table.backgroundColor = [UIColor clearColor];
     self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.table.rowHeight = 92;
@@ -268,7 +273,12 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 
 @end
 
-@implementation ForumViewController
+@implementation ForumViewController {
+    UIView *_pane;
+    LGForumFavViewController *_favVC;
+    LGForumAccountVC *_meVC;
+    NSInteger _tab;
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -348,6 +358,12 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         [nav addSubview:box];
     }
 
+    /* 中间内容区：收藏和我的主页都塞这里，底部栏一直在 */
+    _pane = [[UIView alloc] initWithFrame:CGRectMake(0, 100, w, 300)];
+    _pane.hidden = YES;
+    _pane.backgroundColor = M3Surface();
+    [self.view addSubview:_pane];
+
     /* 右下角 FAB：M3 规范 56×56、圆角 16dp、纯色 primary、24dp 加号 */
     UIView *fab = [[UIView alloc] initWithFrame:CGRectMake(w - 124, 0, 108, 50)];
     fab.tag = 9600;
@@ -405,8 +421,13 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     self.table.frame = CGRectMake(0, 100, w, h - 100 - 64);
     self.emptyLabel.frame = CGRectMake(24, 180, w - 48, 24);
     self.spinner.center = CGPointMake(w / 2, 160);
+    if (_pane) {
+        _pane.frame = CGRectMake(0, 100, w, MAX(160, h - 100 - 64));
+        for (UIViewController *child in self.childViewControllers) { child.view.frame = _pane.bounds; }
+    }
     UIView *fab = [self.view viewWithTag:9600];
     if (fab) {
+        fab.hidden = (_tab != 0);
         fab.frame = CGRectMake(w - 128, h - 140, 108, 50);
         /* 列表是后加的，会盖住按钮，这里把它提回最上层 */
         [self.view bringSubviewToFront:fab];
@@ -414,14 +435,63 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 }
 
 - (void)navTapped:(UIButton *)sender {
-    NSInteger idx = sender.tag - 9720;
-    if (idx == 0) {
-        [self.table setContentOffset:CGPointMake(0, -self.table.contentInset.top) animated:YES];
-    } else if (idx == 1) {
-        [self favEntryTapped];
+    [self switchToTab:sender.tag - 9720];
+}
+
+/* 底部栏是真导航：选中就换内容，不新开页面，栏一直在 */
+- (void)switchToTab:(NSInteger)idx {
+    _tab = idx;
+    BOOL first = (idx == 0);
+    self.table.hidden = !first;
+    _pane.hidden = first;
+    if (!first) { [self.spinner stopAnimating]; }
+
+    if (idx == 1) {
+        if (!_favVC) {
+            _favVC = [[LGForumFavViewController alloc] init];
+            _favVC.embedded = YES;
+            [self addChildViewController:_favVC];
+            _favVC.view.frame = _pane.bounds;
+            [_pane addSubview:_favVC.view];
+            [_favVC didMoveToParentViewController:self];
+        }
+        _favVC.view.hidden = NO;
+        if (_meVC) { _meVC.view.hidden = YES; }
+        _favVC.rows = [[LGForumFavList() reverseObjectEnumerator] allObjects];
+        [_favVC.table reloadData];
+    } else if (idx == 2) {
+        if (!_meVC) {
+            _meVC = [[LGForumAccountVC alloc] initWithUid:nil];
+            _meVC.embedded = YES;
+            [self addChildViewController:_meVC];
+            _meVC.view.frame = _pane.bounds;
+            [_pane addSubview:_meVC.view];
+            [_meVC didMoveToParentViewController:self];
+        }
+        _meVC.view.hidden = NO;
+        if (_favVC) { _favVC.view.hidden = YES; }
     } else {
-        [self forumHomeTapped];
+        if (_favVC) { _favVC.view.hidden = YES; }
+        if (_meVC) { _meVC.view.hidden = YES; }
     }
+
+    /* 选中态换色 */
+    UIView *nav = [self.view viewWithTag:9700];
+    for (UIView *box in nav.subviews) {
+        for (UIView *sv in box.subviews) {
+            if (sv.tag >= 9710 && sv.tag < 9720) {
+                BOOL on = (sv.tag - 9710) == idx;
+                [(UILabel *)sv setTextColor:on ? M3Primary() : M3Variant()];
+            }
+            if ([sv isKindOfClass:[UIImageView class]]) {
+                NSInteger order = (NSInteger)round((box.frame.origin.x) / MAX(1, box.frame.size.width));
+                [(UIImageView *)sv setTintColor:(order == idx) ? M3Primary() : M3Variant()];
+            }
+        }
+    }
+    [self.view bringSubviewToFront:nav];
+    UIView *fabV = [self.view viewWithTag:9600];
+    if (fabV) { [self.view bringSubviewToFront:fabV]; }
 }
 
 - (void)forumHomeTapped {
@@ -475,7 +545,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 }
 
 - (void)favEntryTapped {
-    [self.navigationController pushViewController:[[LGForumFavViewController alloc] init] animated:YES];
+    [self switchToTab:1];
 }
 
 - (void)forumFavTapped:(UIButton *)sender {
@@ -697,8 +767,14 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     CGFloat w = self.view.bounds.size.width;
     CGFloat h = self.view.bounds.size.height;
 
-    UIButton *back = BTN(CGRectMake(16, 52, 44, 34), @"返回", self, @selector(backTapped));
-    back.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    /* 返回：一个浮在帖子上的圆形箭头，不要单独占一栏 */
+    UIButton *back = BTN(CGRectMake(12, 48, 38, 38), @"‹", self, @selector(backTapped));
+    back.titleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightMedium];
+    [back setTitleColor:M3OnSurface() forState:UIControlStateNormal];
+    back.backgroundColor = [M3Container() colorWithAlphaComponent:0.92];
+    back.layer.cornerRadius = 19;
+    back.layer.cornerCurve = kCACornerCurveContinuous;
+    back.tag = 7001;
     [self.view addSubview:back];
 
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
@@ -762,7 +838,11 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     CGFloat bottom = (self.keyboardTop > 0 && self.keyboardTop < h) ? self.keyboardTop : h;
     UIView *bar = [self.view viewWithTag:7100];
     if (bar) { bar.frame = CGRectMake(0, bottom - 64, w, 64); }
-    self.table.frame = CGRectMake(0, 92, w, MAX(120, bottom - 64 - 92));
+    /* 帖子直接从顶部铺，返回箭头压在上面 */
+    self.table.frame = CGRectMake(0, 0, w, MAX(120, bottom - 64));
+    self.table.contentInset = UIEdgeInsetsMake(8, 0, 8, 0);
+    UIView *backBtn = [self.view viewWithTag:7001];
+    if (backBtn) { [self.view bringSubviewToFront:backBtn]; }
     [self layoutEmptyLabel];
 }
 
@@ -1251,6 +1331,10 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     }];
 }
 
+- (void)dmTapped {
+    LGOpenForumChat(self, STR(self.post[@"uid"]), STR(self.post[@"name"]), STR(self.post[@"avatar"]));
+}
+
 - (void)authorFollowTapped {
     NSString *uid = STR(self.post[@"uid"]);
     NSString *mineId = STR([LGSession user][@"id"]);
@@ -1304,6 +1388,16 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     if (_authorIP.length) { postStamp = [NSString stringWithFormat:@"%@  %@", postStamp, _authorIP]; }
     [card addSubview:LBL(CGRectMake(62, 37, inner - 48, 14), postStamp, 11, UIFontWeightRegular, M3Variant())];
     if (showFollow) {
+        UIButton *dm = [UIButton buttonWithType:UIButtonTypeSystem];
+        dm.frame = CGRectMake(w - 32 - 14 - followW - 58, 14, 52, 30);
+        dm.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+        [dm setTitle:@"私聊" forState:UIControlStateNormal];
+        [dm setTitleColor:M3Primary() forState:UIControlStateNormal];
+        dm.backgroundColor = M3Container();
+        dm.layer.cornerRadius = 15;
+        [dm addTarget:self action:@selector(dmTapped) forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:dm];
+
         UIButton *follow = [UIButton buttonWithType:UIButtonTypeSystem];
         follow.frame = CGRectMake(w - 32 - 14 - followW, 14, followW, 30);
         follow.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
@@ -1631,13 +1725,32 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 }
 
 - (void)postLikeTapped {
+    NSDictionary *before = self.post;
     NSMutableDictionary *post = [self.post mutableCopy];
     BOOL liked = ![post[@"liked"] boolValue];
     post[@"liked"] = @(liked);
     post[@"likeCount"] = @([post[@"likeCount"] integerValue] + (liked ? 1 : -1));
     self.post = post;
     [self.table reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
-    [LGAPI post:@"/forum_like" body:@{@"pid": self.post[@"id"]} completion:^(NSDictionary *json, NSError *error) { }];
+
+    __weak typeof(self) weakSelf = self;
+    NSInteger pid = [self.post[@"id"] integerValue];
+    [LGAPI post:@"/forum_like" body:@{@"pid": @(pid)} completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (error) {
+            /* 服务端没存上就把界面退回去，别显示假的 */
+            self_.post = before;
+            [self_.table reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+            LGToast(@"点赞没成功，检查一下网络");
+            return;
+        }
+        NSMutableDictionary *fresh = [self_.post mutableCopy];
+        if (json[@"likeCount"] != nil) { fresh[@"likeCount"] = json[@"likeCount"]; }
+        if (json[@"liked"] != nil) { fresh[@"liked"] = json[@"liked"]; }
+        self_.post = fresh;
+        [self_.table reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+    }];
 }
 
 - (void)replyToTapped:(UIButton *)sender {

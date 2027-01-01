@@ -102,6 +102,7 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
     UILabel *_statLabel;
     UILabel *_ipLabel;
     UIButton *_actionButton;
+    UIButton *_dmButton;
     UIView *_footer;
     UILabel *_footerLabel;
     UIActivityIndicatorView *_spinner;
@@ -142,12 +143,14 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 
     [self buildHeader];
 
-    UIButton *back = BTN(CGRectMake(12, 54, 38, 34), @"‹", self, @selector(backTapped));
-    back.titleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightMedium];
-    [back setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    back.backgroundColor = [UIColor colorWithWhite:0 alpha:0.30];
-    back.layer.cornerRadius = 17;
-    [self.view addSubview:back];
+    if (!self.embedded) {
+        UIButton *back = BTN(CGRectMake(12, 54, 38, 34), @"‹", self, @selector(backTapped));
+        back.titleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightMedium];
+        [back setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        back.backgroundColor = [UIColor colorWithWhite:0 alpha:0.30];
+        back.layer.cornerRadius = 17;
+        [self.view addSubview:back];
+    }
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     _spinner.color = M3Primary();
@@ -204,9 +207,19 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
     _ipLabel.hidden = YES;
     [_header addSubview:_ipLabel];
 
-    _actionButton = FILLED(CGRectMake((w - 160) / 2, 350, 160, 40), @"编辑资料", self, @selector(actionTapped));
+    _actionButton = FILLED(CGRectMake((w - 160) / 2 - 46, 350, 160, 40), @"编辑资料", self, @selector(actionTapped));
     _actionButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_header addSubview:_actionButton];
+
+    /* 别人的主页：关注旁边一个私聊，互关才进得去 */
+    _dmButton = BTN(CGRectMake((w - 160) / 2 + 118, 350, 52, 40), @"私聊", self, @selector(dmTapped));
+    _dmButton.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    [_dmButton setTitleColor:M3Primary() forState:UIControlStateNormal];
+    _dmButton.backgroundColor = M3Container();
+    _dmButton.layer.cornerRadius = 20;
+    _dmButton.layer.cornerCurve = kCACornerCurveContinuous;
+    _dmButton.hidden = YES;
+    [_header addSubview:_dmButton];
 
     _table.tableHeaderView = _header;
 
@@ -296,6 +309,7 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
     }
     BOOL following = [_account[@"isFollowing"] boolValue];
     [_actionButton setTitle:(following ? @"已关注" : @"关注") forState:UIControlStateNormal];
+    _dmButton.hidden = !_exists;
     _actionButton.backgroundColor = following ? M3High() : M3PrimaryContainer();
     if (following) { [_actionButton setTitleColor:M3OnSurface() forState:UIControlStateNormal]; }
 }
@@ -367,6 +381,10 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 - (void)backTapped {
     if (self.navigationController) { [self.navigationController popViewControllerAnimated:YES]; }
     else { [self dismissViewControllerAnimated:YES completion:nil]; }
+}
+
+- (void)dmTapped {
+    LGOpenForumChat(self, _uid, STR(_account[@"name"]), STR(_account[@"avatar"]));
 }
 
 - (void)actionTapped {

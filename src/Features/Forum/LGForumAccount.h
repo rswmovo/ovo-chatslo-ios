@@ -8,6 +8,7 @@
 @end
 
 @interface LGForumAccountVC : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, assign) BOOL embedded;   /* 嵌在底部 tab 里：不要返回键 */
 - (instancetype)initWithUid:(NSString *)uid;   /* nil 或空串 = 自己的主页 */
 @end
 
@@ -23,6 +24,12 @@
 @interface LGAccountDeleteVC : UIViewController <UITextFieldDelegate>
 @property (nonatomic, copy) void (^onDeleted)(void);
 @end
+
+/* 帖子私聊：互相关注才进得来，方角气泡、时间写在文字前面 */
+@interface LGForumChatVC : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+- (instancetype)initWithUid:(NSString *)uid name:(NSString *)name avatar:(NSString *)avatar;
+@end
+void LGOpenForumChat(UIViewController *from, NSString *uid, NSString *name, NSString *avatar);
 
 /* 服务端没建帖子账户时回 403「请先创建帖子账户再xxx」 */
 BOOL LGForumNeedAccountError(NSError *error);

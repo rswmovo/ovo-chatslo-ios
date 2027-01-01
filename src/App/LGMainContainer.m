@@ -100,7 +100,7 @@
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 5 : (NSInteger)self.friends.count;
+    return section == 0 ? 4 : (NSInteger)self.friends.count;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 34; }
@@ -126,8 +126,8 @@
     if (indexPath.section == 0) {
         BOOL forumRow = indexPath.row == 0;
         BOOL reqRow = indexPath.row == 1;
-        BOOL newYearRow = indexPath.row == 3;
-        BOOL aiRow = indexPath.row == 4;
+        BOOL newYearRow = NO;
+        BOOL aiRow = indexPath.row == 3;
         NSString *rowIcon = forumRow ? @"text.bubble.fill"
                           : (reqRow ? @"person.badge.plus"
                           : (newYearRow ? @"calendar" : (aiRow ? @"sparkles" : @"bell.fill")));
@@ -156,14 +156,7 @@
             UILabel *desc = LBL(CGRectMake(58, 30, w - 110, 16), @"小欧 · 聊天 / 发帖 / 改设置都能干", 11, UIFontWeightRegular, M3Variant());
             [card addSubview:desc];
         }
-        if (newYearRow) {
-            UILabel *tag = LBL(CGRectMake(w - 118, 17, 58, 22), @"2027", 11, UIFontWeightBold, [UIColor whiteColor]);
-            tag.textAlignment = NSTextAlignmentCenter;
-            tag.backgroundColor = [UIColor colorWithRed:0.90 green:0.19 blue:0.24 alpha:1];
-            tag.layer.cornerRadius = 11;
-            tag.clipsToBounds = YES;
-            [card addSubview:tag];
-        }
+
         if (!forumRow && !reqRow && !newYearRow && !aiRow && self.notifUnread > 0) {
             UILabel *badge = LBL(CGRectMake(w - 100, 19, 26, 18), [NSString stringWithFormat:@"%ld", (long)self.notifUnread],
                                  10.5, UIFontWeightSemibold, [UIColor whiteColor]);
@@ -212,16 +205,10 @@
         else if (indexPath.row == 1) {
             [self.navigationController pushViewController:[[LGRequestsViewController alloc] init] animated:YES];
         }
-        else if (indexPath.row == 4) {
+        else if (indexPath.row == 3) {
             AChatController *page = [[AChatController alloc] init];
             page.embedded = YES;
             [self.navigationController pushViewController:page animated:YES];
-        }
-        else if (indexPath.row == 3) {
-            LGNewYearViewController *page = [[LGNewYearViewController alloc] init];
-            page.modalPresentationStyle = UIModalPresentationFullScreen;
-            gForceLandscape = YES;
-            [self presentViewController:page animated:YES completion:nil];
         }
         else { if (self.onOpenNotif) { self.onOpenNotif(); } }
         return;

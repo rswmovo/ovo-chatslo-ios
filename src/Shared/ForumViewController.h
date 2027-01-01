@@ -13,5 +13,6 @@
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, copy) NSString *tag;
 @property (nonatomic, copy) void (^onSearch)(void);
+@property (nonatomic, assign) BOOL embedded;   /* 嵌在 tab 容器里时不画自己的返回键 */
 - (void)reloadPosts;
 @end
