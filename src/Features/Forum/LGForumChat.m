@@ -128,6 +128,17 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
         if (error) { LGToast(@"聊天记录加载失败"); return; }
+        if (json[@"ok"] && ![json[@"ok"] boolValue]) {
+            NSString *why = STR(json[@"error"] ?: json[@"msg"]);
+            if ([why containsString:@"关注"] || [why containsString:@"互"] || [why containsString:@"好友"]) {
+                LGToast(why.length ? why : @"互相关注才能私聊");
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (self_.navigationController) { [self_.navigationController popViewControllerAnimated:YES]; }
+                    else { [self_ dismissViewControllerAnimated:YES completion:nil]; }
+                });
+                return;
+            }
+        }
         NSArray *list = nil;
         id raw = json[@"messages"] ?: json[@"list"] ?: json[@"history"];
         if ([raw isKindOfClass:[NSArray class]]) { list = raw; }
@@ -294,23 +305,135 @@ void LGOpenForumChat(UIViewController *from, NSString *uid, NSString *name, NSSt
     NSString *mine = STR([LGSession user][@"id"]);
     if (!uid.length) { return; }
     if (mine.length && [uid isEqualToString:mine]) { LGToast(@"不能和自己私聊"); return; }
-    [LGAPI get:[NSString stringWithFormat:@"/facc_of?id=%@&sharecode=2AADU6GCOD", uid] completion:^(NSDictionary *json, NSError *error) {
-        if (error) { LGToast(@"加载失败，请检查网络"); return; }
-        NSDictionary *acc = [json[@"account"] isKindOfClass:[NSDictionary class]] ? json[@"account"] : json;
-        BOOL following = [acc[@"isFollowing"] boolValue];
-        BOOL back = [acc[@"isFollowingMe"] boolValue] || [acc[@"isMutual"] boolValue]
-                 || [acc[@"mutual"] boolValue] || [acc[@"followsMe"] boolValue]
-                 || [acc[@"isFollower"] boolValue];
-        if (!following || !back) {
-            LGToast(@"互相关注才能私聊");
-            return;
-        }
-        LGForumChatVC *page = [[LGForumChatVC alloc] initWithUid:uid
-                                                            name:name.length ? name : STR(acc[@"name"])
-                                                          avatar:avatar];
-        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
-        nav.navigationBarHidden = YES;
-        nav.modalPresentationStyle = UIModalPresentationFullScreen;
-        [from presentViewController:nav animated:YES completion:nil];
+    /* 不再在本地判互关：服务端认不认由它回话，本地判只会把互关的人挡在门外 */
+    LGForumChatVC *page = [[LGForumChatVC alloc] initWithUid:uid name:name avatar:avatar];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+    nav.navigationBarHidden = YES;
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [from presentViewController:nav animated:YES completion:nil];
+}
+
+
+#pragma mark - 私聊会话列表
+
+@interface LGForumChatListVC ()
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) NSMutableArray *rows;
+@property (nonatomic, strong) UILabel *emptyLabel;
+@end
+
+@implementation LGForumChatListVC
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    self.rows = [NSMutableArray array];
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat top = 8;
+    if (!self.embedded) {
+        top = 100;
+        UIButton *back = BTN(CGRectMake(10, 52, 40, 34), @"‹", self, @selector(backTapped));
+        back.titleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightMedium];
+        [self.view addSubview:back];
+        [self.view addSubview:LBL(CGRectMake(56, 56, w - 76, 30), @"私聊", 20, UIFontWeightBold, M3OnSurface())];
+    }
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, top, w, self.view.bounds.size.height - top)
+                                             style:UITableViewStylePlain];
+    self.table.backgroundColor = [UIColor clearColor];
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.rowHeight = 78;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    [self.view addSubview:self.table];
+    self.emptyLabel = LBL(CGRectMake(0, 60, w, 24), @"还没有私聊", 13, UIFontWeightRegular, M3Variant());
+    self.emptyLabel.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:self.emptyLabel];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refresh];
+}
+
+- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+
+- (void)refresh {
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:@"/conversations" completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_ || error || json == nil) { return; }
+        NSArray *list = nil;
+        id raw = json[@"conversations"] ?: json[@"list"] ?: json[@"data"];
+        if ([raw isKindOfClass:[NSArray class]]) { list = raw; }
+        [self_.rows removeAllObjects];
+        if ([list isKindOfClass:[NSArray class]]) { [self_.rows addObjectsFromArray:list]; }
+        self_.emptyLabel.hidden = self_.rows.count > 0;
+        [self_.table reloadData];
     }];
 }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.rows.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.backgroundColor = [UIColor clearColor];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    CGFloat w = tableView.bounds.size.width;
+    NSDictionary *c = self.rows[indexPath.row];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(14, 4, w - 28, 70)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 16;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [cell.contentView addSubview:card];
+
+    NSString *name = LGDMStr(c, @[ @"name", @"nickname", @"username", @"toName" ]);
+    NSString *uid = LGDMStr(c, @[ @"to", @"uid", @"id", @"toUid" ]);
+    NSString *avatar = LGDMStr(c, @[ @"avatar", @"toAvatar", @"face" ]);
+    NSString *last = LGDMStr(c, @[ @"last", @"content", @"text", @"msg", @"lastMsg" ]);
+    NSString *when = LGDMTime(c[@"ts"] ?: c[@"time"] ?: c[@"lastTime"] ?: c[@"updatedAt"]);
+
+    UIView *av = [[UIView alloc] initWithFrame:CGRectMake(12, 11, 48, 48)];
+    av.backgroundColor = M3PrimaryContainer();
+    av.layer.cornerRadius = 24;
+    av.clipsToBounds = YES;
+    [card addSubview:av];
+    UILabel *letter = LBL(av.bounds, name.length ? [name substringToIndex:1] : @"?", 18, UIFontWeightSemibold, M3Primary());
+    letter.textAlignment = NSTextAlignmentCenter;
+    [av addSubview:letter];
+    NSString *abs = AbsoluteURL(avatar);
+    if (abs.length) {
+        [LGMedia imageFor:abs completion:^(UIImage *img) {
+            if (!img) { return; }
+            UIImageView *iv = [[UIImageView alloc] initWithFrame:av.bounds];
+            iv.image = img;
+            iv.contentMode = UIViewContentModeScaleAspectFill;
+            iv.clipsToBounds = YES;
+            [av addSubview:iv];
+            letter.hidden = YES;
+        }];
+    }
+    [card addSubview:LBL(CGRectMake(72, 12, w - 180, 20), name.length ? name : @"用户", 14, UIFontWeightSemibold, M3OnSurface())];
+    UILabel *preview = LBL(CGRectMake(72, 34, w - 150, 20), last.length ? last : @"还没有消息", 12.5, UIFontWeightRegular, M3Variant());
+    preview.lineBreakMode = NSLineBreakByTruncatingTail;
+    [card addSubview:preview];
+    if (when.length) {
+        UILabel *t = LBL(CGRectMake(w - 100, 14, 76, 16), when, 11, UIFontWeightRegular, M3Variant());
+        t.textAlignment = NSTextAlignmentRight;
+        [card addSubview:t];
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row >= (NSInteger)self.rows.count) { return; }
+    NSDictionary *c = self.rows[indexPath.row];
+    NSString *uid = LGDMStr(c, @[ @"to", @"uid", @"id", @"toUid" ]);
+    NSString *name = LGDMStr(c, @[ @"name", @"nickname", @"username", @"toName" ]);
+    NSString *avatar = LGDMStr(c, @[ @"avatar", @"toAvatar", @"face" ]);
+    if (!uid.length) { return; }
+    LGOpenForumChat(self, uid, name, avatar);
+}
+
+@end

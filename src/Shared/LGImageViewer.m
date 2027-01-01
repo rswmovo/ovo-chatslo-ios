@@ -277,6 +277,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     UIView *_pane;
     LGForumFavViewController *_favVC;
     LGForumAccountVC *_meVC;
+    LGForumChatListVC *_chatVC;
     NSInteger _tab;
 }
 
@@ -338,10 +339,10 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     navLine.backgroundColor = [M3Variant() colorWithAlphaComponent:0.18];
     [nav addSubview:navLine];
 
-    NSArray *titles = @[ @"帖子", @"收藏", @"我的主页" ];
-    NSArray *icons = @[ @"text.bubble.fill", @"bookmark", @"person.crop.circle" ];
-    for (NSInteger i = 0; i < 3; i++) {
-        CGFloat cellW = w / 3.0;
+    NSArray *titles = @[ @"帖子", @"收藏", @"私聊", @"我的主页" ];
+    NSArray *icons = @[ @"text.bubble.fill", @"bookmark", @"bubble.left.and.bubble.right", @"person.crop.circle" ];
+    for (NSInteger i = 0; i < 4; i++) {
+        CGFloat cellW = w / 4.0;
         UIView *box = [[UIView alloc] initWithFrame:CGRectMake(cellW * i, 0, cellW, 64)];
         UIImageView *ic = [[UIImageView alloc] initWithFrame:CGRectMake((cellW - 22) / 2, 11, 22, 22)];
         ic.image = LGIconImage(icons[i], 22);
@@ -450,7 +451,20 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     _pane.hidden = first;
     if (!first) { [self.spinner stopAnimating]; }
 
-    if (idx == 1) {
+    if (idx == 2) {
+        if (!_chatVC) {
+            _chatVC = [[LGForumChatListVC alloc] init];
+            _chatVC.embedded = YES;
+            [self addChildViewController:_chatVC];
+            _chatVC.view.frame = _pane.bounds;
+            [_pane addSubview:_chatVC.view];
+            [_chatVC didMoveToParentViewController:self];
+        }
+        [_chatVC refresh];
+        _chatVC.view.hidden = NO;
+        if (_favVC) { _favVC.view.hidden = YES; }
+        if (_meVC) { _meVC.view.hidden = YES; }
+    } else if (idx == 1) {
         if (!_favVC) {
             _favVC = [[LGForumFavViewController alloc] init];
             _favVC.embedded = YES;
@@ -461,9 +475,10 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         }
         _favVC.view.hidden = NO;
         if (_meVC) { _meVC.view.hidden = YES; }
+        if (_chatVC) { _chatVC.view.hidden = YES; }
         _favVC.rows = [[LGForumFavList() reverseObjectEnumerator] allObjects];
         [_favVC.table reloadData];
-    } else if (idx == 2) {
+    } else if (idx == 3) {
         if (!_meVC) {
             _meVC = [[LGForumAccountVC alloc] initWithUid:nil];
             _meVC.embedded = YES;
@@ -474,15 +489,17 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         }
         _meVC.view.hidden = NO;
         if (_favVC) { _favVC.view.hidden = YES; }
+        if (_chatVC) { _chatVC.view.hidden = YES; }
     } else {
         if (_favVC) { _favVC.view.hidden = YES; }
         if (_meVC) { _meVC.view.hidden = YES; }
+        if (_chatVC) { _chatVC.view.hidden = YES; }
     }
 
     /* 选中态换色：按 tag 精确取，别扫到别的东西 */
     UIView *nav = [self.view viewWithTag:9700];
     for (UIView *box in nav.subviews) {
-        for (NSInteger i = 0; i < 3; i++) {
+        for (NSInteger i = 0; i < 4; i++) {
             UILabel *lb = (UILabel *)[box viewWithTag:9710 + i];
             if (lb) { lb.textColor = (i == idx) ? M3Primary() : M3Variant(); }
             UIImageView *ic = (UIImageView *)[box viewWithTag:9730 + i];

@@ -2,8 +2,8 @@
 # iOS 构建：编译 src 各模块 → 链接 → 打包 ipa
 set -e
 # 版本号只在这里改，构建时自动写进两个 Info.plist
-VER=${VER:-3.0.74}
-VCODE=${VCODE:-474}
+VER=${VER:-3.0.75}
+VCODE=${VCODE:-475}
 cd "$(dirname "$0")"
 
 # 工具链用环境变量传入，脚本里不写死任何本机路径

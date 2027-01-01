@@ -31,6 +31,12 @@
 @end
 void LGOpenForumChat(UIViewController *from, NSString *uid, NSString *name, NSString *avatar);
 
+/* 帖子私聊会话列表：底栏「私聊」那一格 */
+@interface LGForumChatListVC : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, assign) BOOL embedded;
+- (void)refresh;
+@end
+
 /* 服务端没建帖子账户时回 403「请先创建帖子账户再xxx」 */
 BOOL LGForumNeedAccountError(NSError *error);
 /* 弹「先创建帖子账户」并给去创建的入口 */
