@@ -329,7 +329,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         [self_ presentViewController:nav animated:YES completion:nil];
     };
 
-    /* 底部导航：帖子 / 收藏 / 我的主页 */
+    /* 底部导航：帖子 / 收藏 / 我的主页（每个 tab 只一个图标 + 一行文字） */
     UIView *nav = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 64)];
     nav.tag = 9700;
     nav.backgroundColor = M3Container();
@@ -337,16 +337,20 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     UIView *navLine = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 0.5)];
     navLine.backgroundColor = [M3Variant() colorWithAlphaComponent:0.18];
     [nav addSubview:navLine];
-    NSArray *items = @[ @[ @"text.bubble.fill", @"帖子" ], @[ @"bookmark", @"收藏" ], @[ @"person.crop.circle", @"我的主页" ] ];
-    for (NSInteger i = 0; i < (NSInteger)items.count; i++) {
-        CGFloat cellW = w / items.count;
+
+    NSArray *titles = @[ @"帖子", @"收藏", @"我的主页" ];
+    NSArray *icons = @[ @"text.bubble.fill", @"bookmark", @"person.crop.circle" ];
+    for (NSInteger i = 0; i < 3; i++) {
+        CGFloat cellW = w / 3.0;
         UIView *box = [[UIView alloc] initWithFrame:CGRectMake(cellW * i, 0, cellW, 64)];
-        UIImageView *ic = [[UIImageView alloc] initWithFrame:CGRectMake((cellW - 22) / 2, 12, 22, 22)];
-        ic.image = LGIconImage(items[i][0], 22);
+        UIImageView *ic = [[UIImageView alloc] initWithFrame:CGRectMake((cellW - 22) / 2, 11, 22, 22)];
+        ic.image = LGIconImage(icons[i], 22);
         ic.contentMode = UIViewContentModeScaleAspectFit;
-        ic.tintColor = i == 0 ? M3Primary() : M3Variant();
+        ic.tintColor = (i == 0) ? M3Primary() : M3Variant();
+        ic.tag = 9730 + i;
         [box addSubview:ic];
-        UILabel *lb = LBL(CGRectMake(0, 38, cellW, 14), items[i][1], 10.5, UIFontWeightMedium, i == 0 ? M3Primary() : M3Variant());
+        UILabel *lb = LBL(CGRectMake(0, 37, cellW, 15), titles[i], 10.5, UIFontWeightMedium,
+                         (i == 0) ? M3Primary() : M3Variant());
         lb.textAlignment = NSTextAlignmentCenter;
         lb.tag = 9710 + i;
         [box addSubview:lb];
@@ -475,18 +479,14 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         if (_meVC) { _meVC.view.hidden = YES; }
     }
 
-    /* 选中态换色 */
+    /* 选中态换色：按 tag 精确取，别扫到别的东西 */
     UIView *nav = [self.view viewWithTag:9700];
     for (UIView *box in nav.subviews) {
-        for (UIView *sv in box.subviews) {
-            if (sv.tag >= 9710 && sv.tag < 9720) {
-                BOOL on = (sv.tag - 9710) == idx;
-                [(UILabel *)sv setTextColor:on ? M3Primary() : M3Variant()];
-            }
-            if ([sv isKindOfClass:[UIImageView class]]) {
-                NSInteger order = (NSInteger)round((box.frame.origin.x) / MAX(1, box.frame.size.width));
-                [(UIImageView *)sv setTintColor:(order == idx) ? M3Primary() : M3Variant()];
-            }
+        for (NSInteger i = 0; i < 3; i++) {
+            UILabel *lb = (UILabel *)[box viewWithTag:9710 + i];
+            if (lb) { lb.textColor = (i == idx) ? M3Primary() : M3Variant(); }
+            UIImageView *ic = (UIImageView *)[box viewWithTag:9730 + i];
+            if (ic) { ic.tintColor = (i == idx) ? M3Primary() : M3Variant(); }
         }
     }
     [self.view bringSubviewToFront:nav];
@@ -768,12 +768,10 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     CGFloat h = self.view.bounds.size.height;
 
     /* 返回：一个浮在帖子上的圆形箭头，不要单独占一栏 */
-    UIButton *back = BTN(CGRectMake(12, 48, 38, 38), @"‹", self, @selector(backTapped));
-    back.titleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightMedium];
+    UIButton *back = BTN(CGRectMake(10, 46, 44, 40), @"‹", self, @selector(backTapped));
+    back.titleLabel.font = [UIFont systemFontOfSize:30 weight:UIFontWeightMedium];
     [back setTitleColor:M3OnSurface() forState:UIControlStateNormal];
-    back.backgroundColor = [M3Container() colorWithAlphaComponent:0.92];
-    back.layer.cornerRadius = 19;
-    back.layer.cornerCurve = kCACornerCurveContinuous;
+    back.backgroundColor = [UIColor clearColor];
     back.tag = 7001;
     [self.view addSubview:back];
 
@@ -1128,10 +1126,28 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 
     /* 评论做成一块带圆角的卡，跟参考那个评论区的样子一致 */
     CGFloat rowH = [self tableView:tableView heightForRowAtIndexPath:indexPath];
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(6, 4, w - 12, rowH - 8)];
-    card.backgroundColor = nested ? M3High() : M3Container();
+    NSInteger nextRow = indexPath.row + 1;
+    BOOL hasChildBelow = (nextRow < (NSInteger)self.rows.count) && [self.rows[nextRow][@"isReply"] boolValue];
+    BOOL lastChild = YES;
+    if (nested) {
+        if (nextRow < (NSInteger)self.rows.count) {
+            lastChild = ![self.rows[nextRow][@"isReply"] boolValue];
+        }
+    }
+    /* 回复跟主评论连成一块，只靠颜色区分，中间不留缝 */
+    CGFloat cardX = nested ? 34 : 6;
+    CGFloat cardTop = nested ? 0 : 4;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(cardX, cardTop, w - cardX - 6, rowH - cardTop)];
+    card.backgroundColor = nested ? [UIColor colorWithRed:0.36 green:0.62 blue:0.45 alpha:0.13] : M3Container();
     card.layer.cornerRadius = 16;
     card.layer.cornerCurve = kCACornerCurveContinuous;
+    if (nested) {
+        card.layer.maskedCorners = lastChild
+            ? (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner)
+            : (kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner);
+    } else if (kids > 0) {
+        card.layer.maskedCorners = (kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner);
+    }
     [cell.contentView insertSubview:card atIndex:0];
 
     UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake(x, 8, nested ? 26 : 32, nested ? 26 : 32)];
@@ -1154,7 +1170,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     }
 
     CGFloat textX = x + (nested ? 34 : 42);
-    CGFloat textW = w - textX - 34;
+    CGFloat textW = w - textX - (nested ? 40 : 34);
     NSString *showName = name.length ? name : @"用户";
     if ([reply[@"pinned"] boolValue] && !nested) { showName = [@"置顶  " stringByAppendingString:showName]; }
     NSMutableAttributedString *nameAttr = [[NSMutableAttributedString alloc] initWithString:showName attributes:@{
@@ -1245,7 +1261,10 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     CGFloat actionY = 42 + textH + (audioURL.length ? 38 : 0) + 2;
     UIButton *like = [UIButton buttonWithType:UIButtonTypeSystem];
     like.frame = CGRectMake(textX - 6, actionY, 70, 24);
-    like.tag = [reply[@"id"] integerValue];
+    NSInteger ridTag = [reply[@"id"] integerValue];
+    if (!ridTag) { ridTag = [reply[@"rid"] integerValue]; }
+    if (!ridTag) { ridTag = [reply[@"replyId"] integerValue]; }
+    like.tag = ridTag;
     like.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
     [like setImage:[UIImage systemImageNamed:(liked ? @"heart.fill" : @"heart")] forState:UIControlStateNormal];
     [like setTitle:[NSString stringWithFormat:@" %@", STR(reply[@"likeCount"])] forState:UIControlStateNormal];
@@ -1345,10 +1364,13 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
         if (error) { LGToast(error.localizedDescription); return; }
+        BOOL next = !self_->_authorFollowing;
+        if (json[@"following"] != nil) { next = [json[@"following"] boolValue]; }
+        else if (json[@"isFollowing"] != nil) { next = [json[@"isFollowing"] boolValue]; }
         self_->_authorFollowKnown = YES;
-        self_->_authorFollowing = [json[@"following"] boolValue];
+        self_->_authorFollowing = next;
         [self_.table reloadData];
-        LGToast(self_->_authorFollowing ? @"已关注" : @"已取消关注");
+        LGToast(next ? @"已关注" : @"已取消关注");
     }];
 }
 
@@ -1586,6 +1608,15 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 
 - (void)replyLikeTapped:(UIButton *)sender {
     NSInteger rid = sender.tag;
+    /* 先点亮，看着有反应，再等服务端 */
+    BOOL nowLiked = (sender.tintColor != M3Primary());
+    [sender setImage:[UIImage systemImageNamed:(nowLiked ? @"heart.fill" : @"heart")] forState:UIControlStateNormal];
+    sender.tintColor = nowLiked ? M3Primary() : M3Variant();
+    [sender setTitleColor:(nowLiked ? M3Primary() : M3Variant()) forState:UIControlStateNormal];
+    if (rid <= 0) {
+        LGToast(@"这条评论还没编号，下拉刷新一下再点");
+        return;
+    }
     for (NSInteger i = 0; i < (NSInteger)self.replies.count; i++) {
         if ([self.replies[i][@"id"] integerValue] == rid) {
             NSMutableDictionary *reply = [self.replies[i] mutableCopy];
@@ -1726,6 +1757,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 
 - (void)postLikeTapped {
     NSDictionary *before = self.post;
+    if ([self.post[@"id"] integerValue] <= 0) { LGToast(@"这条帖子还没编号，刷新一下再点"); return; }
     NSMutableDictionary *post = [self.post mutableCopy];
     BOOL liked = ![post[@"liked"] boolValue];
     post[@"liked"] = @(liked);

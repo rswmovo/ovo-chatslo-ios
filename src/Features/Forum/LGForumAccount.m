@@ -5,31 +5,24 @@ static NSString *const LGForumShareCode = @"2AADU6GCOD";
 
 NSString *LGForumValueIP(NSDictionary *d) {
     if (![d isKindOfClass:[NSDictionary class]]) { return nil; }
-    /* 只显示省 / 地区，不带 IP 字样。省字段优先，最后才退回其它位置字段 */
+    /* 服务端给省就显示省；只给了 IP 也照实显示，不要整条空着 */
     NSArray *keys = @[@"province", @"region", @"area", @"provinceName", @"regionName",
-                      @"location", @"ipLocation", @"ip_area", @"ipArea", @"city", @"addr", @"address", @"ip"];
-    NSString *(^clean)(id) = ^NSString *(id v) {
-        if (![v isKindOfClass:[NSString class]]) {
-            if ([v isKindOfClass:[NSNumber class]] && [v longValue] != 0) { return [v stringValue]; }
-            return nil;
-        }
-        NSString *t = [(NSString *)v stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (!t.length) { return nil; }
-        if ([t isEqualToString:@"null"] || [t isEqualToString:@"0"] || [t isEqualToString:@"未知"]) { return nil; }
-        /* 服务端有时会自带「IP」「IP属地：」这类前缀，去掉 */
-        NSArray *junk = @[@"IP属地：", @"IP属地:", @"IP：", @"IP:", @"IP ", @"IP"];
-        for (NSString *k in junk) {
-            if ([t hasPrefix:k]) { t = [[t substringFromIndex:k.length] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]; }
-        }
-        return t.length ? t : nil;
-    };
+                      @"location", @"ipLocation", @"ip_area", @"ipArea", @"city",
+                      @"ip", @"loginIp", @"addr", @"address"];
     for (NSString *k in keys) {
-        NSString *t = clean(d[k]);
+        id v = d[k];
+        NSString *t = nil;
+        if ([v isKindOfClass:[NSString class]]) {
+            t = [(NSString *)v stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        } else if ([v isKindOfClass:[NSNumber class]] && [v longValue] != 0) {
+            t = [v stringValue];
+        }
         if (!t.length) { continue; }
-        /* 纯数字点分的原始 IP 不显示，看着像地址也不显示 */
-        NSCharacterSet *dots = [NSCharacterSet characterSetWithCharactersInString:@"0123456789."];
-        if ([[t stringByTrimmingCharactersInSet:dots] length] == 0) { continue; }
-        return t;
+        if ([t isEqualToString:@"null"] || [t isEqualToString:@"0"] || [t isEqualToString:@"未知"]) { continue; }
+        for (NSString *junk in @[@"IP属地：", @"IP属地:", @"IP：", @"IP:", @"IP ", @"IP"]) {
+            if ([t hasPrefix:junk]) { t = [[t substringFromIndex:junk.length] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]; }
+        }
+        if (t.length) { return t; }
     }
     return nil;
 }
@@ -303,8 +296,11 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 
 - (void)refreshActionButton {
     if ([self isMine]) {
-        _actionButton.hidden = YES;
-        [_actionButton setTitle:(_exists ? @"编辑资料" : @"创建帖子主页") forState:UIControlStateNormal];
+        /* 还没建就摆创建按钮，建好了才收进右上角设置 */
+        _actionButton.hidden = _exists;
+        [_actionButton setTitle:@"创建帖子主页" forState:UIControlStateNormal];
+        _actionButton.backgroundColor = M3Primary();
+        [_actionButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         return;
     }
     BOOL following = [_account[@"isFollowing"] boolValue];
@@ -330,9 +326,23 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
             return;
         }
         id acc = json[@"account"];
+        if (![acc isKindOfClass:[NSDictionary class]] && [json[@"name"] isKindOfClass:[NSString class]]) { acc = json; }
         BOOL exists = [acc isKindOfClass:[NSDictionary class]] && STR(((NSDictionary *)acc)[@"name"]).length > 0;
         [self_ applyAccount:(exists ? acc : nil) exists:exists];
         if (exists) { [self_ loadPostsReset]; }
+        /* 自己的 /facc 不一定带归属地，用 facc_of 再问一次 */
+        NSString *myUid = STR([LGSession user][@"id"]);
+        if (self_.isMine && myUid.length) {
+            [LGAPI get:[NSString stringWithFormat:@"/facc_of?id=%@&sharecode=%@", myUid, LGForumShareCode] completion:^(NSDictionary *j2, NSError *e2) {
+                typeof(self) me = self_;
+                if (!me || e2) { return; }
+                NSDictionary *a2 = [j2[@"account"] isKindOfClass:[NSDictionary class]] ? j2[@"account"] : j2;
+                NSString *ip2 = LGForumValueIP(a2);
+                if (!ip2.length) { return; }
+                me->_ipLabel.text = ip2;
+                me->_ipLabel.hidden = NO;
+            }];
+        }
         else { self_->_hasMore = NO; [self_->_table reloadData]; }
     }];
 }
