@@ -13,6 +13,32 @@ static NSString *LGDMTime(id raw) {
     return [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:ts]];
 }
 
+static NSString *const kLGDMThreadsKey = @"lg_forum_dm_threads";
+
+/* 帖子私聊自己的会话表：只记帖子账户之间的对话，不碰主界面会话 */
+NSArray *LGForumDMThreads(void) {
+    NSArray *arr = [[NSUserDefaults standardUserDefaults] arrayForKey:kLGDMThreadsKey];
+    return [arr isKindOfClass:[NSArray class]] ? arr : @[];
+}
+
+void LGForumDMTouch(NSString *uid, NSString *name, NSString *avatar, NSString *last, double ts) {
+    if (!uid.length) { return; }
+    NSMutableArray *out = [NSMutableArray array];
+    NSMutableDictionary *hit = nil;
+    for (NSDictionary *t in LGForumDMThreads()) {
+        if ([[t[@"uid"] description] isEqualToString:uid]) { hit = [t mutableCopy]; }
+        else { [out addObject:t]; }
+    }
+    if (!hit) { hit = [@{@"uid": uid} mutableCopy]; }
+    if (name.length) { hit[@"name"] = name; }
+    if (avatar.length) { hit[@"avatar"] = avatar; }
+    if (last.length) { hit[@"last"] = last; }
+    hit[@"ts"] = @(ts > 0 ? ts : [[NSDate date] timeIntervalSince1970]);
+    [out insertObject:hit atIndex:0];
+    [[NSUserDefaults standardUserDefaults] setObject:out forKey:kLGDMThreadsKey];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
     for (NSString *k in keys) {
         id v = d[k];
@@ -101,6 +127,21 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(kbChange:) name:UIKeyboardWillChangeFrameNotification object:nil];
     [self loadHistory];
+    if (!_name.length || !_avatar.length) {
+        __weak typeof(self) weakSelf = self;
+        [LGAPI get:[NSString stringWithFormat:@"/facc_of?id=%@&sharecode=2AADU6GCOD", _uid] completion:^(NSDictionary *json, NSError *error) {
+            typeof(self) self_ = weakSelf;
+            if (!self_ || error || json == nil) { return; }
+            NSDictionary *acc = [json[@"account"] isKindOfClass:[NSDictionary class]] ? json[@"account"] : json;
+            NSString *nm = STR(acc[@"name"]);
+            if (!self_->_name.length && nm.length) {
+                self_->_name = [nm copy];
+                who.text = nm;
+            }
+            NSString *av = STR(acc[@"avatar"]);
+            if (!self_->_avatar.length && av.length) { self_->_avatar = [av copy]; }
+        }];
+    }
 }
 
 - (void)viewDidLayoutSubviews {
@@ -147,6 +188,16 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
         if ([list isKindOfClass:[NSArray class]]) { [self_->_messages addObjectsFromArray:list]; }
         [self_->_table reloadData];
         if (self_->_messages.count) {
+            NSDictionary *lastMsg = self_->_messages.lastObject;
+            NSString *txt = LGDMStr(lastMsg, @[@"text", @"content", @"msg"]);
+            if (!txt.length && LGDMStr(lastMsg, @[@"image", @"img", @"url"]).length) { txt = @"[图片]"; }
+            double ts = 0;
+            id rawTs = lastMsg[@"ts"] ?: lastMsg[@"time"] ?: lastMsg[@"createdAt"];
+            if ([rawTs respondsToSelector:@selector(doubleValue)]) { ts = [rawTs doubleValue]; }
+            if (ts > 100000000000.0) { ts /= 1000.0; }
+            LGForumDMTouch(self_->_uid, self_->_name, self_->_avatar, txt, ts);
+        }
+        if (self_->_messages.count) {
             [self_->_table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:(NSInteger)self_->_messages.count - 1 inSection:0]
                                  atScrollPosition:UITableViewScrollPositionBottom animated:NO];
         }
@@ -185,6 +236,7 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
             LGToast([@"发送失败：" stringByAppendingString:error.localizedDescription ?: @"网络问题"]);
             return;
         }
+        LGForumDMTouch(self_->_uid, self_->_name, self_->_avatar, text, [[NSDate date] timeIntervalSince1970]);
         [self_ loadHistory];
     }];
 }
@@ -213,6 +265,7 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
         [self_ appendAndReload:local];
         [LGAPI post:@"/send" body:@{@"to": self_->_uid, @"type": @"image", @"image": url} completion:^(NSDictionary *json, NSError *error) {
             if (error) { LGToast(@"图片发送失败"); return; }
+            LGForumDMTouch(self_->_uid, self_->_name, self_->_avatar, @"[图片]", [[NSDate date] timeIntervalSince1970]);
             [self_ loadHistory];
         }];
     });
@@ -358,18 +411,17 @@ void LGOpenForumChat(UIViewController *from, NSString *uid, NSString *name, NSSt
 - (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
 
 - (void)refresh {
-    __weak typeof(self) weakSelf = self;
-    [LGAPI get:@"/conversations" completion:^(NSDictionary *json, NSError *error) {
-        typeof(self) self_ = weakSelf;
-        if (!self_ || error || json == nil) { return; }
-        NSArray *list = nil;
-        id raw = json[@"conversations"] ?: json[@"list"] ?: json[@"data"];
-        if ([raw isKindOfClass:[NSArray class]]) { list = raw; }
-        [self_.rows removeAllObjects];
-        if ([list isKindOfClass:[NSArray class]]) { [self_.rows addObjectsFromArray:list]; }
-        self_.emptyLabel.hidden = self_.rows.count > 0;
-        [self_.table reloadData];
+    /* 只列帖子私聊的会话，主界面聊天和好友一个都不混进来 */
+    [self.rows removeAllObjects];
+    NSArray *all = [LGForumDMThreads() sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        double x = [a[@"ts"] doubleValue], y = [b[@"ts"] doubleValue];
+        if (x == y) { return NSOrderedSame; }
+        return x > y ? NSOrderedAscending : NSOrderedDescending;
     }];
+    [self.rows addObjectsFromArray:all];
+    self.emptyLabel.text = @"还没有帖子私聊，去帖子里点头像旁边的私聊";
+    self.emptyLabel.hidden = self.rows.count > 0;
+    [self.table reloadData];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
