@@ -672,6 +672,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     NSInteger _voiceTimerTag;
     BOOL _authorFollowKnown;
     BOOL _authorFollowing;
+    NSString *_authorIP;
 }
 
 - (NSTimer *)voiceTimer { return _voiceTimer; }
@@ -1045,6 +1046,14 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     CGFloat w = tableView.bounds.size.width;
     CGFloat x = nested ? 60 : 16;
 
+    /* 评论做成一块带圆角的卡，跟参考那个评论区的样子一致 */
+    CGFloat rowH = [self tableView:tableView heightForRowAtIndexPath:indexPath];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(6, 4, w - 12, rowH - 8)];
+    card.backgroundColor = nested ? M3High() : M3Container();
+    card.layer.cornerRadius = 16;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [cell.contentView insertSubview:card atIndex:0];
+
     UIImageView *avatar = [[UIImageView alloc] initWithFrame:CGRectMake(x, 8, nested ? 26 : 32, nested ? 26 : 32)];
     avatar.backgroundColor = M3PrimaryContainer();
     avatar.layer.cornerRadius = (nested ? 13 : 16);
@@ -1084,7 +1093,10 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     UILabel *nameLab = LBL(CGRectMake(textX, 8, textW - 90, 16), @"", 12, UIFontWeightSemibold, M3Primary());
     nameLab.attributedText = nameAttr;
     [cell.contentView addSubview:nameLab];
-    [cell.contentView addSubview:LBL(CGRectMake(textX, 25, textW - 90, 14), LGForumTimeText(reply[@"ts"]), 10, UIFontWeightRegular, M3Variant())];
+    NSString *replyIP = LGForumValueIP(reply);
+    NSString *stampLine = LGForumTimeText(reply[@"ts"]);
+    if (replyIP.length) { stampLine = [NSString stringWithFormat:@"%@  %@", stampLine, replyIP]; }
+    [cell.contentView addSubview:LBL(CGRectMake(textX, 25, textW - 90, 14), stampLine, 10, UIFontWeightRegular, M3Variant())];
 
     /* 楼主可见的置顶按钮 */
     if ([self isMyPost] && !nested) {
@@ -1226,14 +1238,16 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     if (!uid.length) { return; }
     _authorFollowKnown = YES;
     __weak typeof(self) weakSelf = self;
-    [LGAPI get:[NSString stringWithFormat:@"/facc_of?id=%@", uid] completion:^(NSDictionary *json, NSError *error) {
+    [LGAPI get:[NSString stringWithFormat:@"/facc_of?id=%@&sharecode=2AADU6GCOD", uid] completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
         id acc = json[@"account"];
         BOOL following = [acc isKindOfClass:[NSDictionary class]] ? [acc[@"isFollowing"] boolValue] : NO;
-        if (following == self_->_authorFollowing) { return; }
+        NSString *ip = LGForumValueIP([acc isKindOfClass:[NSDictionary class]] ? acc : nil);
+        BOOL changed = (following != self_->_authorFollowing) || ![(ip ?: @"") isEqualToString:(self_->_authorIP ?: @"")];
         self_->_authorFollowing = following;
-        [self_.table reloadData];
+        self_->_authorIP = ip;
+        if (changed) { [self_.table reloadData]; }
     }];
 }
 
@@ -1286,7 +1300,9 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     CGFloat followW = showFollow ? 66 : 0;
     UILabel *nameLab = LBL(CGRectMake(62, 16, inner - 48 - followW, 20), name.length ? name : @"用户", 15, UIFontWeightSemibold, M3OnSurface());
     [card addSubview:nameLab];
-    [card addSubview:LBL(CGRectMake(62, 37, inner - 48, 14), LGForumTimeText(self.post[@"ts"]), 11, UIFontWeightRegular, M3Variant())];
+    NSString *postStamp = LGForumTimeText(self.post[@"ts"]);
+    if (_authorIP.length) { postStamp = [NSString stringWithFormat:@"%@  %@", postStamp, _authorIP]; }
+    [card addSubview:LBL(CGRectMake(62, 37, inner - 48, 14), postStamp, 11, UIFontWeightRegular, M3Variant())];
     if (showFollow) {
         UIButton *follow = [UIButton buttonWithType:UIButtonTypeSystem];
         follow.frame = CGRectMake(w - 32 - 14 - followW, 14, followW, 30);
@@ -1458,6 +1474,22 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     [self presentViewController:player animated:YES completion:nil];
 }
 
+- (void)applyReplyLikeResponse:(NSDictionary *)json rid:(NSInteger)rid {
+    if (![json isKindOfClass:[NSDictionary class]]) { return; }
+    NSDictionary *src = [json[@"reply"] isKindOfClass:[NSDictionary class]] ? json[@"reply"] : json;
+    if (src[@"likeCount"] == nil && src[@"liked"] == nil) { return; }
+    for (NSInteger i = 0; i < (NSInteger)self.replies.count; i++) {
+        if ([self.replies[i][@"id"] integerValue] != rid) { continue; }
+        NSMutableDictionary *r = [self.replies[i] mutableCopy];
+        if (src[@"likeCount"] != nil) { r[@"likeCount"] = src[@"likeCount"]; }
+        if (src[@"liked"] != nil) { r[@"liked"] = @([src[@"liked"] boolValue]); }
+        self.replies[i] = r;
+        [self.table reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:i inSection:1]]
+                          withRowAnimation:UITableViewRowAnimationNone];
+        return;
+    }
+}
+
 - (void)replyLikeTapped:(UIButton *)sender {
     NSInteger rid = sender.tag;
     for (NSInteger i = 0; i < (NSInteger)self.replies.count; i++) {
@@ -1469,7 +1501,18 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
             self.replies[i] = reply;
             [self.table reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:i inSection:1]]
                               withRowAnimation:UITableViewRowAnimationNone];
-            [LGAPI post:@"/forum_like" body:@{@"pid": self.post[@"id"], @"rid": @(rid)} completion:^(NSDictionary *json, NSError *error) { }];
+            NSInteger pid = [self.post[@"id"] integerValue];
+            __weak typeof(self) weakSelf = self;
+            [LGAPI post:@"/forum_reply_like" body:@{@"id": @(rid), @"rid": @(rid), @"pid": @(pid)} completion:^(NSDictionary *json, NSError *error) {
+                typeof(self) self_ = weakSelf;
+                if (!self_) { return; }
+                if (error) {
+                    /* 服务端没有这个接口时退回老的 /forum_like（带 rid 表示点评论） */
+                    [LGAPI post:@"/forum_like" body:@{@"pid": @(pid), @"rid": @(rid)} completion:nil];
+                    return;
+                }
+                [self_ applyReplyLikeResponse:json rid:rid];
+            }];
             return;
         }
     }

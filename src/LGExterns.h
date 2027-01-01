@@ -170,6 +170,7 @@ NSString *LGContentWithoutTags(NSString *content);
 CGFloat LGAITextHeight(NSString *text, CGFloat maxW, CGFloat fontSize);
 CGFloat LGForumTextH(NSString *text, CGFloat width, UIFont *font, NSInteger maxLines);
 NSString *LGForumTimeText(id raw);
+NSString *LGForumValueIP(NSDictionary *d);
 NSString *LGForumVideoURL(NSDictionary *post);
 NSString *LGForumTagsText(NSDictionary *post);
 NSMutableArray *LGForumFavList(void);

@@ -3,27 +3,26 @@
 /* 服务端分享码：查他人主页时带上，返回里会多出 IP 归属 */
 static NSString *const LGForumShareCode = @"2AADU6GCOD";
 
-static NSString *LGForumIPText(NSDictionary *acc) {
-    if (![acc isKindOfClass:[NSDictionary class]]) { return nil; }
-    /* 服务端字段名不一定，按常见命名依次兜一遍 */
+NSString *LGForumValueIP(NSDictionary *d) {
+    if (![d isKindOfClass:[NSDictionary class]]) { return nil; }
+    /* 服务端字段名不固定，按常见命名依次兜一遍 */
     NSArray *keys = @[@"ip", @"ipLocation", @"iploc", @"ip_area", @"ipArea", @"loginIp",
                       @"location", @"region", @"area", @"province", @"city", @"addr", @"address"];
     for (NSString *k in keys) {
-        id v = acc[k];
-        if (![v isKindOfClass:[NSString class]]) { continue; }
-        NSString *t = [(NSString *)v stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (t.length && ![t isEqualToString:@"null"] && ![t isEqualToString:@"0"]) {
-            return [NSString stringWithFormat:@"IP · %@", t];
+        id v = d[k];
+        if ([v isKindOfClass:[NSString class]]) {
+            NSString *t = [(NSString *)v stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (t.length && ![t isEqualToString:@"null"] && ![t isEqualToString:@"0"]) {
+                return [NSString stringWithFormat:@"IP · %@", t];
+            }
         }
-    }
-    for (NSString *k in keys) {
-        id v = acc[k];
         if ([v isKindOfClass:[NSNumber class]] && [v longValue] != 0) {
             return [NSString stringWithFormat:@"IP · %@", v];
         }
     }
     return nil;
 }
+
 #import "LGForumAccount.h"
 
 BOOL LGForumNeedAccountError(NSError *error) {
@@ -199,6 +198,24 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
     [_header addSubview:_actionButton];
 
     _table.tableHeaderView = _header;
+
+    /* 右上角设置入口：功能都收进设置页，主页上不再堆按钮 */
+    if ([self isMine]) {
+        UIButton *gear = BTN(CGRectMake(w - 76, 48, 68, 34), @"⚙︎ 设置", self, @selector(openSettings));
+        gear.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        [gear setTitleColor:M3Primary() forState:UIControlStateNormal];
+        [self.view addSubview:gear];
+    }
+}
+
+- (void)openSettings {
+    LGForumAccountSettingsVC *page = [[LGForumAccountSettingsVC alloc] init];
+    __weak typeof(self) weakSelf = self;
+    page.onChanged = ^{ [weakSelf loadAccount]; };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+    nav.navigationBarHidden = YES;
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)applyAccount:(NSDictionary *)acc exists:(BOOL)exists {
@@ -245,7 +262,7 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
         _statLabel.text = mine ? @"论坛里的帖子和评论都会用这里的名字和头像" : @"没有帖子主页";
     }
 
-    NSString *ip = LGForumIPText(_account);
+    NSString *ip = LGForumValueIP(_account);
     _ipLabel.text = ip;
     _ipLabel.hidden = ip.length == 0;
 
@@ -262,6 +279,7 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 
 - (void)refreshActionButton {
     if ([self isMine]) {
+        _actionButton.hidden = YES;
         [_actionButton setTitle:(_exists ? @"编辑资料" : @"创建帖子主页") forState:UIControlStateNormal];
         return;
     }
@@ -696,6 +714,73 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     [textField resignFirstResponder];
     return YES;
+}
+
+@end
+
+#pragma mark - 帖子主页设置
+
+@implementation LGForumAccountSettingsVC
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    CGFloat w = self.view.bounds.size.width;
+    LGAddHeader(self, self, @"帖子设置");
+    UIButton *back = BTN(CGRectMake(8, 48, 40, 34), @"‹", self, @selector(backTapped));
+    back.titleLabel.font = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
+    [back setTitleColor:M3OnSurface() forState:UIControlStateNormal];
+    [self.view addSubview:back];
+
+    NSArray *rows = @[@[@"编辑帖子资料", @"改名字、头像、背景和简介", @"edit"],
+                      @[@"注销帖子账号", @"清空这个账号的全部数据", @"delete"]];
+    CGFloat y = 116;
+    for (NSArray *row in rows) {
+        UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, y, w - 32, 62)];
+        card.backgroundColor = M3Container();
+        card.layer.cornerRadius = 14;
+        card.layer.cornerCurve = kCACornerCurveContinuous;
+        [self.view addSubview:card];
+
+        UILabel *t = LBL(CGRectMake(16, 12, w - 60, 20), row[0], 15, UIFontWeightSemibold, M3OnSurface());
+        [card addSubview:t];
+        UILabel *d = LBL(CGRectMake(16, 33, w - 60, 16), row[1], 11.5, UIFontWeightRegular, M3Variant());
+        [card addSubview:d];
+        UILabel *arrow = LBL(CGRectMake(card.bounds.size.width - 28, 20, 16, 20), @"›", 18, UIFontWeightRegular, M3Variant());
+        [card addSubview:arrow];
+
+        UIButton *hit = BTN(card.bounds, @"", self, [row[2] isEqualToString:@"edit"] ? @selector(editTapped) : @selector(deleteTapped));
+        [card addSubview:hit];
+        y += 72;
+    }
+
+    UILabel *tip = LBL(CGRectMake(20, y + 4, w - 40, 40), @"帖子和评论都用这里的名字和头像显示，跟聊天昵称互不影响。", 11.5, UIFontWeightRegular, M3Variant());
+    tip.numberOfLines = 0;
+    [self.view addSubview:tip];
+}
+
+- (void)backTapped { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)editTapped {
+    LGForumAccountEditVC *page = [[LGForumAccountEditVC alloc] init];
+    __weak typeof(self) weakSelf = self;
+    page.onSaved = ^{
+        LGForumAccountSettingsVC *strongSelf = weakSelf;
+        if (strongSelf.onChanged) { strongSelf.onChanged(); }
+        LGToast(@"已保存");
+    };
+    [self.navigationController pushViewController:page animated:YES];
+}
+
+- (void)deleteTapped {
+    LGAccountDeleteVC *page = [[LGAccountDeleteVC alloc] init];
+    __weak typeof(self) weakSelf = self;
+    page.onDeleted = ^{
+        LGForumAccountSettingsVC *strongSelf = weakSelf;
+        if (strongSelf.onChanged) { strongSelf.onChanged(); }
+        [weakSelf dismissViewControllerAnimated:YES completion:nil];
+    };
+    [self.navigationController pushViewController:page animated:YES];
 }
 
 @end

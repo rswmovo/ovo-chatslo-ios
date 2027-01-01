@@ -11,6 +11,11 @@
 - (instancetype)initWithUid:(NSString *)uid;   /* nil 或空串 = 自己的主页 */
 @end
 
+/* 帖子主页右上角齿轮进去的设置页：编辑资料、注销账号都收在这里 */
+@interface LGForumAccountSettingsVC : UIViewController
+@property (nonatomic, copy) void (^onChanged)(void);
+@end
+
 @interface LGForumAccountEditVC : UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate, UITextFieldDelegate>
 @property (nonatomic, copy) void (^onSaved)(void);
 @end
