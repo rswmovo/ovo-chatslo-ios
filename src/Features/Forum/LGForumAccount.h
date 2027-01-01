@@ -4,6 +4,9 @@
 
 /* 帖子账户：论坛里独立显示的名字、头像、背景图、简介，跟聊天昵称分开 */
 
+@interface LGForumSearchVC : UIViewController
+@end
+
 @interface LGForumAccountVC : UIViewController <UITableViewDataSource, UITableViewDelegate>
 - (instancetype)initWithUid:(NSString *)uid;   /* nil 或空串 = 自己的主页 */
 @end

@@ -1,4 +1,29 @@
 #import "LGUmbrella.h"
+
+/* 服务端分享码：查他人主页时带上，返回里会多出 IP 归属 */
+static NSString *const LGForumShareCode = @"2AADU6GCOD";
+
+static NSString *LGForumIPText(NSDictionary *acc) {
+    if (![acc isKindOfClass:[NSDictionary class]]) { return nil; }
+    /* 服务端字段名不一定，按常见命名依次兜一遍 */
+    NSArray *keys = @[@"ip", @"ipLocation", @"iploc", @"ip_area", @"ipArea", @"loginIp",
+                      @"location", @"region", @"area", @"province", @"city", @"addr", @"address"];
+    for (NSString *k in keys) {
+        id v = acc[k];
+        if (![v isKindOfClass:[NSString class]]) { continue; }
+        NSString *t = [(NSString *)v stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (t.length && ![t isEqualToString:@"null"] && ![t isEqualToString:@"0"]) {
+            return [NSString stringWithFormat:@"IP · %@", t];
+        }
+    }
+    for (NSString *k in keys) {
+        id v = acc[k];
+        if ([v isKindOfClass:[NSNumber class]] && [v longValue] != 0) {
+            return [NSString stringWithFormat:@"IP · %@", v];
+        }
+    }
+    return nil;
+}
 #import "LGForumAccount.h"
 
 BOOL LGForumNeedAccountError(NSError *error) {
@@ -65,6 +90,7 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
     UILabel *_nameLabel;
     UILabel *_bioLabel;
     UILabel *_statLabel;
+    UILabel *_ipLabel;
     UIButton *_actionButton;
     UIView *_footer;
     UILabel *_footerLabel;
@@ -163,7 +189,12 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
     _statLabel.textAlignment = NSTextAlignmentCenter;
     [_header addSubview:_statLabel];
 
-    _actionButton = FILLED(CGRectMake((w - 160) / 2, 344, 160, 40), @"编辑资料", self, @selector(actionTapped));
+    _ipLabel = LBL(CGRectMake(24, 330, w - 48, 16), @"", 11, UIFontWeightMedium, M3Variant());
+    _ipLabel.textAlignment = NSTextAlignmentCenter;
+    _ipLabel.hidden = YES;
+    [_header addSubview:_ipLabel];
+
+    _actionButton = FILLED(CGRectMake((w - 160) / 2, 350, 160, 40), @"编辑资料", self, @selector(actionTapped));
     _actionButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [_header addSubview:_actionButton];
 
@@ -214,6 +245,10 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
         _statLabel.text = mine ? @"论坛里的帖子和评论都会用这里的名字和头像" : @"没有帖子主页";
     }
 
+    NSString *ip = LGForumIPText(_account);
+    _ipLabel.text = ip;
+    _ipLabel.hidden = ip.length == 0;
+
     [self refreshActionButton];
 
     if (!exists && !mine) {
@@ -238,7 +273,7 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 
 - (void)loadAccount {
     [_spinner startAnimating];
-    NSString *path = [self isMine] ? @"/facc" : [NSString stringWithFormat:@"/facc_of?id=%@", _uid];
+    NSString *path = [self isMine] ? @"/facc" : [NSString stringWithFormat:@"/facc_of?id=%@&sharecode=%@", _uid, LGForumShareCode];
     __weak typeof(self) weakSelf = self;
     [LGAPI get:path completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
@@ -753,6 +788,183 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     [textField resignFirstResponder];
     return YES;
+}
+
+@end
+
+#pragma mark - 帖子搜索
+
+@implementation LGForumSearchVC {
+    UITextField *_field;
+    UITableView *_table;
+    NSMutableArray *_results;
+    UILabel *_tip;
+    UIActivityIndicatorView *_spinner;
+    NSString *_query;
+    NSInteger _page;
+    BOOL _hasMore;
+    BOOL _loading;
+    NSInteger _scanned;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = M3Surface();
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+    _results = [NSMutableArray array];
+
+    UIButton *back = BTN(CGRectMake(10, 54, 40, 34), @"‹", self, @selector(backTapped));
+    back.titleLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightMedium];
+    [back setTitleColor:M3OnSurface() forState:UIControlStateNormal];
+    [self.view addSubview:back];
+
+    _field = FIELD(CGRectMake(54, 52, w - 70, 40), @"搜帖子标题、正文、作者", NO);
+    _field.delegate = self;
+    _field.returnKeyType = UIReturnKeySearch;
+    _field.backgroundColor = M3Container();
+    _field.layer.cornerRadius = 20;
+    _field.layer.cornerCurve = kCACornerCurveContinuous;
+    _field.borderStyle = UITextBorderStyleNone;
+    _field.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 14, 40)];
+    _field.leftViewMode = UITextFieldViewModeAlways;
+    [_field addTarget:self action:@selector(queryChanged) forControlEvents:UIControlEventEditingChanged];
+    [self.view addSubview:_field];
+
+    _tip = LBL(CGRectMake(16, 100, w - 32, 18), @"", 12, UIFontWeightRegular, M3Variant());
+    [self.view addSubview:_tip];
+
+    _table = [[UITableView alloc] initWithFrame:CGRectMake(0, 124, w, h - 124) style:UITableViewStylePlain];
+    _table.backgroundColor = [UIColor clearColor];
+    _table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    _table.dataSource = self;
+    _table.delegate = self;
+    [self.view addSubview:_table];
+
+    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    _spinner.color = M3Primary();
+    _spinner.hidesWhenStopped = YES;
+    _spinner.center = CGPointMake(w / 2, 180);
+    [self.view addSubview:_spinner];
+}
+
+- (void)backTapped {
+    if (self.navigationController) { [self.navigationController popViewControllerAnimated:YES]; }
+    else { [self dismissViewControllerAnimated:YES completion:nil]; }
+}
+
+- (void)queryChanged {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(startSearch) object:nil];
+    [self performSelector:@selector(startSearch) withObject:nil afterDelay:0.45];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(startSearch) object:nil];
+    [self startSearch];
+    return YES;
+}
+
+- (void)startSearch {
+    NSString *q = [_field.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    _query = q;
+    [_results removeAllObjects];
+    [_table reloadData];
+    _scanned = 0;
+    _page = 0;
+    _hasMore = YES;
+    if (!q.length) { _tip.text = @"输入关键词开始搜"; return; }
+    _tip.text = @"正在翻查帖子…";
+    [_spinner startAnimating];
+    [self fetchNext];
+}
+
+- (void)fetchNext {
+    if (_loading) { return; }
+    if (!_hasMore || _page >= 25) {
+        [_spinner stopAnimating];
+        _tip.text = _results.count
+            ? [NSString stringWithFormat:@"找到 %ld 条（翻查了 %ld 条帖子）", (long)_results.count, (long)_scanned]
+            : @"没有找到，换个词试试";
+        [_table reloadData];
+        return;
+    }
+    _loading = YES;
+    _page += 1;
+    NSString *q = _query;
+    NSString *path = [NSString stringWithFormat:@"/forum_posts?page=%ld&size=20", (long)_page];
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:path completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        self_->_loading = NO;
+        if (error || ![json isKindOfClass:[NSDictionary class]]) {
+            self_->_hasMore = NO;
+            [self_ fetchNextDone];
+            return;
+        }
+        NSArray *list = [json[@"posts"] isKindOfClass:[NSArray class]] ? json[@"posts"] : @[];
+        NSString *lower = [q lowercaseString];
+        for (NSDictionary *p in list) {
+            if (![p isKindOfClass:[NSDictionary class]]) { continue; }
+            self_->_scanned += 1;
+            NSString *hay = [NSString stringWithFormat:@"%@ %@ %@",
+                             STR(p[@"text"]), STR(p[@"name"]), STR(p[@"tags"])];
+            if ([[hay lowercaseString] containsString:lower]) { [self_->_results addObject:p]; }
+        }
+        self_->_hasMore = [json[@"hasMore"] boolValue] && list.count > 0;
+        [self_ fetchNext];
+    }];
+}
+
+- (void)fetchNextDone {
+    [_spinner stopAnimating];
+    _tip.text = _results.count
+        ? [NSString stringWithFormat:@"找到 %ld 条（翻查了 %ld 条帖子）", (long)_results.count, (long)_scanned]
+        : @"没有找到，换个词试试";
+    [_table reloadData];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return _results.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSDictionary *p = _results[indexPath.row];
+    CGFloat w = tableView.bounds.size.width - 32 - 24;
+    CGFloat th = LGForumTextH(STR(p[@"text"]), w, [UIFont systemFontOfSize:13], 2);
+    return 16 + 18 + 6 + th + 10;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.backgroundColor = [UIColor clearColor];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    CGFloat w = tableView.bounds.size.width;
+    NSDictionary *p = _results[indexPath.row];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, 6, w - 32, [self tableView:tableView heightForRowAtIndexPath:indexPath] - 8)];
+    card.backgroundColor = M3Container();
+    card.layer.cornerRadius = 16;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    [cell.contentView addSubview:card];
+    NSString *nm = STR(p[@"name"]);
+    [card addSubview:LBL(CGRectMake(12, 10, w - 80, 16), nm.length ? nm : @"用户", 12, UIFontWeightSemibold, M3Primary())];
+    UILabel *body = LBL(CGRectMake(12, 30, w - 56, card.bounds.size.height - 38), STR(p[@"text"]), 13, UIFontWeightRegular, M3OnSurface());
+    body.numberOfLines = 2;
+    [card addSubview:body];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    ForumDetailViewController *page = [[ForumDetailViewController alloc] initWithPost:_results[indexPath.row]];
+    if (self.navigationController) { [self.navigationController pushViewController:page animated:YES]; }
+    else {
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+        nav.navigationBarHidden = YES;
+        nav.modalPresentationStyle = UIModalPresentationFullScreen;
+        [self presentViewController:nav animated:YES completion:nil];
+    }
 }
 
 @end

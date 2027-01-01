@@ -298,13 +298,6 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     [favEntry addTarget:self action:@selector(favEntryTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:favEntry];
 
-    /* 收藏左边的本人主页入口 */
-    UIButton *homeEntry = [UIButton buttonWithType:UIButtonTypeSystem];
-    homeEntry.frame = CGRectMake(w - 152, 60, 40, 40);
-    [homeEntry setImage:[UIImage systemImageNamed:@"person.crop.circle"] forState:UIControlStateNormal];
-    homeEntry.tintColor = M3Primary();
-    [homeEntry addTarget:self action:@selector(forumHomeTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:homeEntry];
 
     UIButton *search = [UIButton buttonWithType:UIButtonTypeSystem];
     search.frame = CGRectMake(w - 64, 60, 40, 40);
@@ -315,6 +308,45 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     search.layer.cornerCurve = kCACornerCurveContinuous;
     [search addTarget:self action:@selector(searchTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:search];
+    __weak typeof(self) weakSearch = self;
+    self.onSearch = ^{
+        typeof(self) self_ = weakSearch;
+        if (!self_) { return; }
+        LGForumSearchVC *page = [[LGForumSearchVC alloc] init];
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+        nav.navigationBarHidden = YES;
+        nav.modalPresentationStyle = UIModalPresentationFullScreen;
+        [self_ presentViewController:nav animated:YES completion:nil];
+    };
+
+    /* 底部导航：帖子 / 收藏 / 我的主页 */
+    UIView *nav = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 64)];
+    nav.tag = 9700;
+    nav.backgroundColor = M3Container();
+    [self.view addSubview:nav];
+    UIView *navLine = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 0.5)];
+    navLine.backgroundColor = [M3Variant() colorWithAlphaComponent:0.18];
+    [nav addSubview:navLine];
+    NSArray *items = @[ @[ @"text.bubble.fill", @"帖子" ], @[ @"bookmark", @"收藏" ], @[ @"person.crop.circle", @"我的主页" ] ];
+    for (NSInteger i = 0; i < (NSInteger)items.count; i++) {
+        CGFloat cellW = w / items.count;
+        UIView *box = [[UIView alloc] initWithFrame:CGRectMake(cellW * i, 0, cellW, 64)];
+        UIImageView *ic = [[UIImageView alloc] initWithFrame:CGRectMake((cellW - 22) / 2, 12, 22, 22)];
+        ic.image = LGIconImage(items[i][0], 22);
+        ic.contentMode = UIViewContentModeScaleAspectFit;
+        ic.tintColor = i == 0 ? M3Primary() : M3Variant();
+        [box addSubview:ic];
+        UILabel *lb = LBL(CGRectMake(0, 38, cellW, 14), items[i][1], 10.5, UIFontWeightMedium, i == 0 ? M3Primary() : M3Variant());
+        lb.textAlignment = NSTextAlignmentCenter;
+        lb.tag = 9710 + i;
+        [box addSubview:lb];
+        UIButton *hit = [UIButton buttonWithType:UIButtonTypeCustom];
+        hit.frame = box.bounds;
+        hit.tag = 9720 + i;
+        [hit addTarget:self action:@selector(navTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [box addSubview:hit];
+        [nav addSubview:box];
+    }
 
     /* 右下角 FAB：M3 规范 56×56、圆角 16dp、纯色 primary、24dp 加号 */
     UIView *fab = [[UIView alloc] initWithFrame:CGRectMake(w - 124, 0, 108, 50)];
@@ -368,14 +400,27 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
     CGFloat h = self.view.bounds.size.height;
-    self.table.frame = CGRectMake(0, 100, w, h - 100 - 96);
+    UIView *nav = [self.view viewWithTag:9700];
+    if (nav) { nav.frame = CGRectMake(0, h - 64, w, 64); [self.view bringSubviewToFront:nav]; }
+    self.table.frame = CGRectMake(0, 100, w, h - 100 - 64);
     self.emptyLabel.frame = CGRectMake(24, 180, w - 48, 24);
     self.spinner.center = CGPointMake(w / 2, 160);
     UIView *fab = [self.view viewWithTag:9600];
     if (fab) {
-        fab.frame = CGRectMake(w - 128, h - 170, 108, 50);
+        fab.frame = CGRectMake(w - 128, h - 140, 108, 50);
         /* 列表是后加的，会盖住按钮，这里把它提回最上层 */
         [self.view bringSubviewToFront:fab];
+    }
+}
+
+- (void)navTapped:(UIButton *)sender {
+    NSInteger idx = sender.tag - 9720;
+    if (idx == 0) {
+        [self.table setContentOffset:CGPointMake(0, -self.table.contentInset.top) animated:YES];
+    } else if (idx == 1) {
+        [self favEntryTapped];
+    } else {
+        [self forumHomeTapped];
     }
 }
 
@@ -625,6 +670,8 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
 @implementation ForumDetailViewController {
     NSTimer *_voiceTimer;
     NSInteger _voiceTimerTag;
+    BOOL _authorFollowKnown;
+    BOOL _authorFollowing;
 }
 
 - (NSTimer *)voiceTimer { return _voiceTimer; }
@@ -668,19 +715,7 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     UIView *barLine = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 0.5)];
     barLine.backgroundColor = [M3Variant() colorWithAlphaComponent:0.18];
     [inputBar addSubview:barLine];
-    UIButton *voiceBtn = BTN(CGRectMake(12, 14, 40, 40), @"", self, NULL);
-    [voiceBtn setImage:LGIconImage(@"mic.fill", 18) forState:UIControlStateNormal];
-    voiceBtn.tintColor = M3Primary();
-    voiceBtn.backgroundColor = M3High();
-    voiceBtn.layer.cornerRadius = 20;
-    voiceBtn.layer.cornerCurve = kCACornerCurveContinuous;
-    voiceBtn.tag = 7500;
-    [voiceBtn addTarget:self action:@selector(voiceDown) forControlEvents:UIControlEventTouchDown];
-    [voiceBtn addTarget:self action:@selector(voiceUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    self.voiceButton = voiceBtn;
-    [inputBar addSubview:voiceBtn];
-
-    self.inputField = FIELD(CGRectMake(60, 14, w - 152, 40), @"写评论…", NO);
+    self.inputField = FIELD(CGRectMake(12, 14, w - 104, 40), @"写评论…", NO);
     self.inputField.delegate = self;
     self.inputField.returnKeyType = UIReturnKeySend;
     self.inputField.backgroundColor = M3High();
@@ -1170,6 +1205,55 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
     return cell;
 }
 
+- (void)paintFollowButton:(UIButton *)btn {
+    BOOL on = _authorFollowing;
+    [btn setTitle:(on ? @"已关注" : @"关注") forState:UIControlStateNormal];
+    if (on) {
+        [btn setTitleColor:M3Variant() forState:UIControlStateNormal];
+        btn.tintColor = M3Variant();
+        btn.layer.borderColor = [M3Variant() colorWithAlphaComponent:0.45].CGColor;
+        btn.backgroundColor = [UIColor clearColor];
+    } else {
+        [btn setTitleColor:M3Primary() forState:UIControlStateNormal];
+        btn.tintColor = M3Primary();
+        btn.layer.borderColor = [M3Primary() colorWithAlphaComponent:0.55].CGColor;
+        btn.backgroundColor = [M3Primary() colorWithAlphaComponent:0.10];
+    }
+}
+
+- (void)loadAuthorFollow {
+    NSString *uid = STR(self.post[@"uid"]);
+    if (!uid.length) { return; }
+    _authorFollowKnown = YES;
+    __weak typeof(self) weakSelf = self;
+    [LGAPI get:[NSString stringWithFormat:@"/facc_of?id=%@", uid] completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        id acc = json[@"account"];
+        BOOL following = [acc isKindOfClass:[NSDictionary class]] ? [acc[@"isFollowing"] boolValue] : NO;
+        if (following == self_->_authorFollowing) { return; }
+        self_->_authorFollowing = following;
+        [self_.table reloadData];
+    }];
+}
+
+- (void)authorFollowTapped {
+    NSString *uid = STR(self.post[@"uid"]);
+    NSString *mineId = STR([LGSession user][@"id"]);
+    if (!uid.length) { return; }
+    if (mineId.length && [uid isEqualToString:mineId]) { LGToast(@"不能关注自己"); return; }
+    __weak typeof(self) weakSelf = self;
+    [LGAPI post:@"/facc_follow" body:@{@"to": uid} completion:^(NSDictionary *json, NSError *error) {
+        typeof(self) self_ = weakSelf;
+        if (!self_) { return; }
+        if (error) { LGToast(error.localizedDescription); return; }
+        self_->_authorFollowKnown = YES;
+        self_->_authorFollowing = [json[@"following"] boolValue];
+        [self_.table reloadData];
+        LGToast(self_->_authorFollowing ? @"已关注" : @"已取消关注");
+    }];
+}
+
 - (void)buildPostCell:(UITableViewCell *)cell width:(CGFloat)w {
     CGFloat inner = w - 32 - 28;
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, 6, w - 32, [self postHeightForWidth:w])];
@@ -1196,8 +1280,26 @@ void LGShowNetFailDialog(UIViewController *host, void (^retry)(void), void (^lea
             letter.hidden = YES;
         }];
     }
-    [card addSubview:LBL(CGRectMake(62, 16, inner - 48, 20), name.length ? name : @"用户", 15, UIFontWeightSemibold, M3OnSurface())];
+    NSString *authorUid = STR(self.post[@"uid"]);
+    NSString *mineId = STR([LGSession user][@"id"]);
+    BOOL showFollow = authorUid.length && !(mineId.length && [authorUid isEqualToString:mineId]);
+    CGFloat followW = showFollow ? 66 : 0;
+    UILabel *nameLab = LBL(CGRectMake(62, 16, inner - 48 - followW, 20), name.length ? name : @"用户", 15, UIFontWeightSemibold, M3OnSurface());
+    [card addSubview:nameLab];
     [card addSubview:LBL(CGRectMake(62, 37, inner - 48, 14), LGForumTimeText(self.post[@"ts"]), 11, UIFontWeightRegular, M3Variant())];
+    if (showFollow) {
+        UIButton *follow = [UIButton buttonWithType:UIButtonTypeSystem];
+        follow.frame = CGRectMake(w - 32 - 14 - followW, 14, followW, 30);
+        follow.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+        follow.tag = 7900;
+        follow.layer.cornerRadius = 15;
+        follow.layer.cornerCurve = kCACornerCurveContinuous;
+        follow.layer.borderWidth = 1;
+        [follow addTarget:self action:@selector(authorFollowTapped) forControlEvents:UIControlEventTouchUpInside];
+        [self paintFollowButton:follow];
+        [card addSubview:follow];
+        if (!_authorFollowKnown) { [self loadAuthorFollow]; }
+    }
 
     CGFloat bodyH = LGForumTextH(STR(self.post[@"text"]), inner, [UIFont systemFontOfSize:15], 0);
     UILabel *body = LBL(CGRectMake(14, 58, inner, bodyH), STR(self.post[@"text"]), 15, UIFontWeightRegular, M3OnSurface());
