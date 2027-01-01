@@ -216,13 +216,19 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 
     _table.tableHeaderView = _header;
 
-    /* 右上角设置入口：功能都收进设置页，主页上不再堆按钮 */
-    if ([self isMine]) {
-        UIButton *gear = BTN(CGRectMake(w - 76, 48, 68, 34), @"⚙︎ 设置", self, @selector(openSettings));
-        gear.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-        [gear setTitleColor:M3Primary() forState:UIControlStateNormal];
-        [self.view addSubview:gear];
-    }
+}
+
+- (void)deleteForumAccount {
+    LGAccountDeleteVC *page = [[LGAccountDeleteVC alloc] init];
+    __weak typeof(self) weakSelf = self;
+    page.onDeleted = ^{
+        typeof(self) self_ = weakSelf;
+        if (self_) { [self_ loadAccount]; }
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+    nav.navigationBarHidden = YES;
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)openSettings {
@@ -296,9 +302,9 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 
 - (void)refreshActionButton {
     if ([self isMine]) {
-        /* 还没建就摆创建按钮，建好了才收进右上角设置 */
-        _actionButton.hidden = _exists;
-        [_actionButton setTitle:@"创建帖子主页" forState:UIControlStateNormal];
+        /* 自己的主页不摆设置齿轮：没建就创建，建好了直接编辑 */
+        _actionButton.hidden = NO;
+        [_actionButton setTitle:(_exists ? @"编辑资料" : @"创建帖子主页") forState:UIControlStateNormal];
         _actionButton.backgroundColor = M3Primary();
         [_actionButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         return;
@@ -350,10 +356,17 @@ void LGOpenForumHome(UIViewController *from, NSString *uid) {
 - (void)buildFooter {
     if (_footer) { return; }
     CGFloat w = self.view.bounds.size.width;
-    _footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 74)];
+    BOOL showDelete = [self isMine] && _exists;
+    _footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, showDelete ? 124 : 74)];
     _footerLabel = LBL(CGRectMake(24, 26, w - 48, 22), @"还没有发过帖子", 13, UIFontWeightRegular, M3Variant());
     _footerLabel.textAlignment = NSTextAlignmentCenter;
     [_footer addSubview:_footerLabel];
+    if (showDelete) {
+        UIButton *del = BTN(CGRectMake((w - 150) / 2.0, 76, 150, 32), @"注销帖子账号", self, @selector(deleteForumAccount));
+        del.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+        [del setTitleColor:[UIColor colorWithRed:0.85 green:0.20 blue:0.22 alpha:1] forState:UIControlStateNormal];
+        [_footer addSubview:del];
+    }
     _table.tableFooterView = _footer;
 }
 
