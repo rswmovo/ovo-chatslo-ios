@@ -5,20 +5,31 @@ static NSString *const LGForumShareCode = @"2AADU6GCOD";
 
 NSString *LGForumValueIP(NSDictionary *d) {
     if (![d isKindOfClass:[NSDictionary class]]) { return nil; }
-    /* 服务端字段名不固定，按常见命名依次兜一遍 */
-    NSArray *keys = @[@"ip", @"ipLocation", @"iploc", @"ip_area", @"ipArea", @"loginIp",
-                      @"location", @"region", @"area", @"province", @"city", @"addr", @"address"];
+    /* 只显示省 / 地区，不带 IP 字样。省字段优先，最后才退回其它位置字段 */
+    NSArray *keys = @[@"province", @"region", @"area", @"provinceName", @"regionName",
+                      @"location", @"ipLocation", @"ip_area", @"ipArea", @"city", @"addr", @"address", @"ip"];
+    NSString *(^clean)(id) = ^NSString *(id v) {
+        if (![v isKindOfClass:[NSString class]]) {
+            if ([v isKindOfClass:[NSNumber class]] && [v longValue] != 0) { return [v stringValue]; }
+            return nil;
+        }
+        NSString *t = [(NSString *)v stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (!t.length) { return nil; }
+        if ([t isEqualToString:@"null"] || [t isEqualToString:@"0"] || [t isEqualToString:@"未知"]) { return nil; }
+        /* 服务端有时会自带「IP」「IP属地：」这类前缀，去掉 */
+        NSArray *junk = @[@"IP属地：", @"IP属地:", @"IP：", @"IP:", @"IP ", @"IP"];
+        for (NSString *k in junk) {
+            if ([t hasPrefix:k]) { t = [[t substringFromIndex:k.length] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]; }
+        }
+        return t.length ? t : nil;
+    };
     for (NSString *k in keys) {
-        id v = d[k];
-        if ([v isKindOfClass:[NSString class]]) {
-            NSString *t = [(NSString *)v stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-            if (t.length && ![t isEqualToString:@"null"] && ![t isEqualToString:@"0"]) {
-                return [NSString stringWithFormat:@"IP · %@", t];
-            }
-        }
-        if ([v isKindOfClass:[NSNumber class]] && [v longValue] != 0) {
-            return [NSString stringWithFormat:@"IP · %@", v];
-        }
+        NSString *t = clean(d[k]);
+        if (!t.length) { continue; }
+        /* 纯数字点分的原始 IP 不显示，看着像地址也不显示 */
+        NSCharacterSet *dots = [NSCharacterSet characterSetWithCharactersInString:@"0123456789."];
+        if ([[t stringByTrimmingCharactersInSet:dots] length] == 0) { continue; }
+        return t;
     }
     return nil;
 }
