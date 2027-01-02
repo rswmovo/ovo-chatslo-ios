@@ -3744,9 +3744,23 @@ static NSArray *LGReadByList(NSDictionary *m) {
     NSArray *byList = LGReadByList(message);
     BOOL isRead = [message[@"read"] boolValue] || readers.count > 0 || byList.count > 0
         || [message[@"read_count"] integerValue] > 0;
-    if (!isRead) { return; }
 
     BOOL group = [self isGroup];
+
+    /* 私信：气泡下面一对对号 —— 刚发出去是单勾，对方读过变双勾 */
+    if (!group) {
+        if ([message[@"failed"] boolValue] || [message[@"pending"] boolValue]) { return; }
+        NSString *glyph = isRead ? @"✓✓" : @"✓";
+        UIColor *col = isRead ? M3Primary() : M3Variant();
+        UILabel *tick = LBL(CGRectMake(0, 0, 40, 13), glyph, 11, UIFontWeightSemibold, col);
+        tick.textAlignment = NSTextAlignmentRight;
+        CGFloat tw = [glyph sizeWithAttributes:@{NSFontAttributeName: tick.font}].width;
+        tick.frame = CGRectMake(w - rightPad - tw - 1, bubbleY + bubbleH + 1, tw + 3, 13);
+        [bar addSubview:tick];
+        bar.frame = tick.frame;
+        bar.hidden = NO;
+        return;
+    }
     NSMutableArray *uids = [NSMutableArray array];
     NSInteger meId = [LGMeId() integerValue];
     for (id r in readers) {
