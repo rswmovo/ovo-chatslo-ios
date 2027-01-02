@@ -3750,12 +3750,26 @@ static NSArray *LGReadByList(NSDictionary *m) {
     /* 私信：气泡下面一对对号 —— 刚发出去是单勾，对方读过变双勾 */
     if (!group) {
         if ([message[@"failed"] boolValue] || [message[@"pending"] boolValue]) { return; }
-        NSString *glyph = isRead ? @"✓✓" : @"✓";
+        /* vector 对号：未读一勾；读过在勾后面再叠一勾，成一个双勾符号 */
         UIColor *col = isRead ? M3Primary() : M3Variant();
-        UILabel *tick = LBL(CGRectMake(0, 0, 40, 13), glyph, 11, UIFontWeightSemibold, col);
-        tick.textAlignment = NSTextAlignmentRight;
-        CGFloat tw = [glyph sizeWithAttributes:@{NSFontAttributeName: tick.font}].width;
-        tick.frame = CGRectMake(w - rightPad - tw - 1, bubbleY + bubbleH + 1, tw + 3, 13);
+        UIView *tick = [[UIView alloc] initWithFrame:CGRectMake(w - rightPad - 20, bubbleY + bubbleH + 1, 15, 12)];
+        tick.backgroundColor = [UIColor clearColor];
+        void (^addCheck)(CGFloat) = ^(CGFloat dx) {
+            UIBezierPath *path = [UIBezierPath bezierPath];
+            [path moveToPoint:CGPointMake(dx + 0.6f, 6.6f)];
+            [path addLineToPoint:CGPointMake(dx + 3.4f, 9.8f)];
+            [path addLineToPoint:CGPointMake(dx + 9.6f, 2.0f)];
+            CAShapeLayer *l = [CAShapeLayer layer];
+            l.path = path.CGPath;
+            l.fillColor = nil;
+            l.strokeColor = col.CGColor;
+            l.lineWidth = 1.5f;
+            l.lineCap = kCALineCapRound;
+            l.lineJoin = kCALineJoinRound;
+            [tick.layer addSublayer:l];
+        };
+        if (isRead) { addCheck(3.4f); }
+        addCheck(0.0f);
         [bar addSubview:tick];
         bar.frame = tick.frame;
         bar.hidden = NO;
