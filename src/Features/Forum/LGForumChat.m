@@ -39,6 +39,30 @@ void LGForumDMTouch(NSString *uid, NSString *name, NSString *avatar, NSString *l
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
+/* 私信回执：矢量对号。没读画一勾，读过在同一位置叠成双勾（不是两个字符） */
+static UIView *LGDMCheckView(BOOL read) {
+    UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 15, 12)];
+    v.backgroundColor = [UIColor clearColor];
+    UIColor *col = read ? M3Primary() : M3Variant();
+    void (^add)(CGFloat) = ^(CGFloat dx) {
+        UIBezierPath *path = [UIBezierPath bezierPath];
+        [path moveToPoint:CGPointMake(dx + 0.6f, 6.6f)];
+        [path addLineToPoint:CGPointMake(dx + 3.4f, 9.8f)];
+        [path addLineToPoint:CGPointMake(dx + 9.6f, 2.0f)];
+        CAShapeLayer *l = [CAShapeLayer layer];
+        l.path = path.CGPath;
+        l.fillColor = nil;
+        l.strokeColor = col.CGColor;
+        l.lineWidth = 1.5f;
+        l.lineCap = kCALineCapRound;
+        l.lineJoin = kCALineJoinRound;
+        [v.layer addSublayer:l];
+    };
+    if (read) { add(3.4f); }
+    add(0.0f);
+    return v;
+}
+
 static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
     for (NSString *k in keys) {
         id v = d[k];
@@ -57,6 +81,8 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
     UIView *_inputBar;
     CGFloat _keyboardTop;
     NSString *_avatar;
+    NSTimer *_poll;
+    BOOL _loading;
 }
 
 - (instancetype)initWithUid:(NSString *)uid name:(NSString *)name avatar:(NSString *)avatar {
@@ -144,6 +170,23 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
     }
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [_poll invalidate];
+    _poll = [NSTimer scheduledTimerWithTimeInterval:3.0 target:self selector:@selector(pollOnce) userInfo:nil repeats:YES];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [_poll invalidate];
+    _poll = nil;
+}
+
+- (void)pollOnce {
+    if (_loading) { return; }
+    [self loadHistory];
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
@@ -159,15 +202,22 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
     [self.view setNeedsLayout];
 }
 
-- (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
+- (void)backTapped {
+    UINavigationController *nav = self.navigationController;
+    if (nav && nav.viewControllers.count > 1) { [nav popViewControllerAnimated:YES]; return; }
+    if (nav.presentingViewController) { [nav dismissViewControllerAnimated:YES completion:nil]; return; }
+    if (self.presentingViewController) { [self dismissViewControllerAnimated:YES completion:nil]; return; }
+}
 
 #pragma mark - 数据
 
 - (void)loadHistory {
+    _loading = YES;
     __weak typeof(self) weakSelf = self;
     [LGAPI get:[NSString stringWithFormat:@"/history?to=%@", _uid] completion:^(NSDictionary *json, NSError *error) {
         typeof(self) self_ = weakSelf;
         if (!self_) { return; }
+        self_->_loading = NO;
         if (error) { LGToast(@"聊天记录加载失败"); return; }
         if (json[@"ok"] && ![json[@"ok"] boolValue]) {
             NSString *why = STR(json[@"error"] ?: json[@"msg"]);
@@ -209,6 +259,21 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
     NSString *mine = STR([LGSession user][@"id"]);
     if (mine.length && from.length) { return [from isEqualToString:mine]; }
     return [m[@"mine"] boolValue];
+}
+
+/* 这条自己发的消息对方看没看：服务端给了已读字段就用；没给就看后面有没有对方的回话 */
+- (BOOL)messageRead:(NSDictionary *)m atIndex:(NSInteger)idx {
+    if ([m[@"read"] boolValue]) { return YES; }
+    id readers = m[@"readers"];
+    if ([readers isKindOfClass:[NSArray class]] && [(NSArray *)readers count] > 0) { return YES; }
+    id by = m[@"read_by"];
+    if ([by isKindOfClass:[NSArray class]] && [(NSArray *)by count] > 0) { return YES; }
+    if ([by isKindOfClass:[NSDictionary class]] && [(NSDictionary *)by count] > 0) { return YES; }
+    if ([m[@"read_count"] integerValue] > 0) { return YES; }
+    for (NSInteger j = idx + 1; j < (NSInteger)_messages.count; j++) {
+        if (![self messageIsMine:_messages[j]]) { return YES; }
+    }
+    return NO;
 }
 
 - (void)appendAndReload:(NSDictionary *)msg {
@@ -285,7 +350,7 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
     if (image.length && [LGDMStr(m, @[@"type"]) isEqualToString:@"image"]) { return 190; }
     NSString *text = LGDMStr(m, @[@"text", @"content", @"msg"]);
     CGFloat tw = LGForumTextH(text, w * 0.62 - 20, [UIFont systemFontOfSize:14], 0);
-    return MAX(48, tw + 26);
+    return MAX(56, tw + 40);
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -325,6 +390,11 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
         }
         UILabel *tl = LBL(CGRectMake(4, 3, 112, 16), stamp.length ? stamp : @"现在", 9.5, UIFontWeightRegular, M3Variant());
         [bubble addSubview:tl];
+        if (mine) {
+            UIView *tick = LGDMCheckView([self messageRead:m atIndex:indexPath.row]);
+            tick.frame = CGRectMake(w - 12 - 15, 6 + 150 + 3, 15, 12);
+            [cell.contentView addSubview:tick];
+        }
         return cell;
     }
 
@@ -346,6 +416,11 @@ static NSString *LGDMStr(NSDictionary *d, NSArray *keys) {
     UILabel *label = LBL(CGRectMake(10, 8, bw - 20, bh - 16), shown, 14, UIFontWeightRegular, M3OnSurface());
     label.numberOfLines = 0;
     [bubble addSubview:label];
+    if (mine) {
+        UIView *tick = LGDMCheckView([self messageRead:m atIndex:indexPath.row]);
+        tick.frame = CGRectMake(w - 12 - 15, 6 + bh + 3, 15, 12);
+        [cell.contentView addSubview:tick];
+    }
     return cell;
 }
 
@@ -411,6 +486,43 @@ void LGOpenForumChat(UIViewController *from, NSString *uid, NSString *name, NSSt
 - (void)backTapped { [self.navigationController popViewControllerAnimated:YES]; }
 
 - (void)refresh {
+    [self reloadRows];
+    [self pullThreadsFromServer];
+}
+
+/* 本地先出列表，再逐个向服务端要最新一条，免得列表只是「打开过谁」的痕迹 */
+- (void)pullThreadsFromServer {
+    NSArray *snap = [self.rows copy];
+    NSInteger cap = MIN((NSInteger)snap.count, 8);
+    __weak typeof(self) weakSelf = self;
+    for (NSInteger i = 0; i < cap; i++) {
+        NSDictionary *t = snap[i];
+        NSString *uid = LGDMStr(t, @[@"uid"]);
+        if (!uid.length) { continue; }
+        NSString *name = LGDMStr(t, @[@"name"]);
+        [LGAPI get:[NSString stringWithFormat:@"/history?to=%@", uid] completion:^(NSDictionary *json, NSError *error) {
+            typeof(self) self_ = weakSelf;
+            if (!self_ || error || json == nil) { return; }
+            NSArray *list = nil;
+            id raw = json[@"messages"] ?: json[@"list"] ?: json[@"history"];
+            if ([raw isKindOfClass:[NSArray class]]) { list = raw; }
+            else if ([json[@"data"] isKindOfClass:[NSArray class]]) { list = json[@"data"]; }
+            if (![list isKindOfClass:[NSArray class]] || !list.count) { return; }
+            NSDictionary *lastMsg = list.lastObject;
+            NSString *txt = LGDMStr(lastMsg, @[@"text", @"content", @"msg"]);
+            if (!txt.length && LGDMStr(lastMsg, @[@"image", @"img", @"url"]).length) { txt = @"[图片]"; }
+            if (!txt.length) { return; }
+            double ts = 0;
+            id rawTs = lastMsg[@"ts"] ?: lastMsg[@"time"] ?: lastMsg[@"createdAt"];
+            if ([rawTs respondsToSelector:@selector(doubleValue)]) { ts = [rawTs doubleValue]; }
+            if (ts > 100000000000.0) { ts /= 1000.0; }
+            LGForumDMTouch(uid, name, @"", txt, ts);
+            dispatch_async(dispatch_get_main_queue(), ^{ [self_ reloadRows]; });
+        }];
+    }
+}
+
+- (void)reloadRows {
     /* 只列帖子私聊的会话，主界面聊天和好友一个都不混进来 */
     [self.rows removeAllObjects];
     NSArray *all = [LGForumDMThreads() sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
